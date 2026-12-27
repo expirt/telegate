@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ContentValues
 import android.content.Intent
 import android.database.Cursor
+import android.database.sqlite.SQLiteBlobTooBigException
 import android.database.sqlite.SQLiteDatabase
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -32,7 +33,6 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.nio.ByteBuffer
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -72,6 +72,8 @@ object AyuBackupHelper {
         val mediaLinked: Int,
         val contactEmojis: Boolean,
         val replaced: Boolean,
+        val skipped: Int = 0,
+        val sanitized: Int = 0,
     )
 
     fun isAyuOrZipUri(uri: Uri): Boolean {
@@ -167,6 +169,8 @@ object AyuBackupHelper {
                         append("Deleted messages: ${res.deleted}\n")
                         append("Edited messages: ${res.edited}")
                         if (res.mediaLinked > 0) append("\nMedia files linked: ${res.mediaLinked}")
+                        if (res.sanitized > 0) append("\nIncompatible fields trimmed: ${res.sanitized}")
+                        if (res.skipped > 0) append("\nSkipped corrupt rows: ${res.skipped}")
                         if (res.contactEmojis) append("\nContact custom emojis: restored")
                     }
                     BulletinFactory.of(fragment)
@@ -178,9 +182,12 @@ object AyuBackupHelper {
                         .setPositiveButton("OK", null)
                         .show()
                 }.onFailure { err ->
-                    FileLog.e("AyuBackupHelper.import", err)
+                    val chain = generateSequence(err) { it.cause }
+                        .joinToString(" -> ") { "${it.javaClass.simpleName}: ${it.message ?: "no message"}" }
+                    val root = generateSequence(err) { it.cause }.last()
+                    FileLog.e("AyuBackupHelper.import failed: $chain", root)
                     BulletinFactory.of(fragment)
-                        .createErrorBulletin("Import failed: ${err.message ?: err.javaClass.simpleName}")
+                        .createErrorBulletin("Import failed: ${root.javaClass.simpleName}: ${root.message ?: "unknown"}")
                         .show()
                 }
             }
@@ -255,7 +262,7 @@ object AyuBackupHelper {
         var data: NativeByteBuffer? = null
         return try {
             data = NativeByteBuffer(bytes.size)
-            data.put(ByteBuffer.wrap(bytes))
+            data.buffer.put(bytes)
             data.rewind()
             reader(data)
         } catch (e: Exception) {
@@ -315,7 +322,209 @@ object AyuBackupHelper {
     }
 
     private fun peerFromId(mc: MessagesController, id: Long): TLRPC.Peer =
-        if (id != 0L) mc.getPeer(id) else TLRPC.TL_peerUser()
+        if (id != 0L) (mc.getPeer(id) ?: TLRPC.TL_peerUser().apply { user_id = id }) else TLRPC.TL_peerUser()
+
+    private fun canSerialize(obj: TLObject): Boolean = runCatching {
+        val size = obj.objectSize
+        if (size <= 0) return false
+        val data = NativeByteBuffer(size)
+        try {
+            obj.serializeToStream(data)
+            true
+        } finally {
+            data.reuse()
+        }
+    }.getOrDefault(false)
+
+    private fun sanitizePhoto(photo: TLRPC.Photo?) {
+        if (photo == null) return
+        if (photo.file_reference == null) photo.file_reference = ByteArray(0)
+        if (photo.sizes == null) photo.sizes = ArrayList()
+        if (photo is TLRPC.TL_photo) {
+            var f = 0
+            if (photo.has_stickers) f = f or 1
+            if (!photo.video_sizes.isNullOrEmpty()) f = f or 2
+            photo.flags = f
+        }
+    }
+
+    private fun sanitizeDocument(doc: TLRPC.Document?) {
+        if (doc == null) return
+        if (doc.file_reference == null) doc.file_reference = ByteArray(0)
+        if (doc.mime_type == null) doc.mime_type = "application/octet-stream"
+        if (doc.attributes == null) doc.attributes = ArrayList()
+        if (doc is TLRPC.TL_document) {
+            var f = 0
+            if (!doc.thumbs.isNullOrEmpty()) f = f or 1
+            if (!doc.video_thumbs.isNullOrEmpty()) f = f or 2
+            doc.flags = f
+        }
+    }
+
+    private fun sanitizeFwdHeader(fwd: TLRPC.MessageFwdHeader?): TLRPC.MessageFwdHeader? {
+        if (fwd == null) return null
+        if (fwd is TLRPC.TL_messageFwdHeader) {
+            var f = 0
+            if (fwd.from_id != null) f = f or 1
+            if (fwd.channel_post != 0) f = f or 4
+            if (fwd.post_author != null) f = f or 8
+            if (fwd.saved_from_peer != null) f = f or 16
+            if (fwd.from_name != null) f = f or 32
+            if (fwd.psa_type != null) f = f or 64
+            if (fwd.imported) f = f or 128
+            if (fwd.saved_from_id != null) f = f or 256
+            if (fwd.saved_from_name != null) f = f or 512
+            if (fwd.saved_date != 0) f = f or 1024
+            if (fwd.saved_out) f = f or 2048
+            fwd.flags = f
+        }
+        return fwd.takeIf(::canSerialize)
+    }
+
+    private fun sanitizeReplyHeader(reply: TLRPC.MessageReplyHeader?): TLRPC.MessageReplyHeader? {
+        if (reply == null) return null
+        if (reply is TLRPC.TL_messageReplyHeader) {
+            reply.reply_from = sanitizeFwdHeader(reply.reply_from)
+            reply.reply_media = sanitizeMedia(reply.reply_media)
+            var f = 0
+            if (reply.reply_to_peer_id != null) f = f or 1
+            if (reply.reply_to_top_id != 0) f = f or 2
+            if (reply.reply_to_scheduled) f = f or 4
+            if (reply.forum_topic) f = f or 8
+            if (reply.reply_to_msg_id != 0) f = f or 16
+            if (reply.reply_from != null) f = f or 32
+            if (reply.quote_text != null) f = f or 64
+            if (!reply.quote_entities.isNullOrEmpty()) f = f or 128
+            if (reply.reply_media != null) f = f or 256
+            if (reply.quote) f = f or 512
+            if (reply.quote_offset != 0) f = f or 1024
+            if (reply.todo_item_id != 0) f = f or 2048
+            if (reply.poll_option != null) f = f or 4096
+            if (reply.reply_to_ephemeral) f = f or 8192
+            if (reply.quote_rich != null) f = f or 16384
+            reply.flags = f
+        }
+        return reply.takeIf(::canSerialize)
+    }
+
+    private fun sanitizeMedia(media: TLRPC.MessageMedia?): TLRPC.MessageMedia? {
+        if (media == null) return null
+        when (media) {
+            is TLRPC.TL_messageMediaPhoto -> {
+                if (media.photo == null) return null
+                sanitizePhoto(media.photo)
+                sanitizeDocument(media.document)
+                var f = 1
+                if (media.ttl_seconds != 0) f = f or 4
+                if (media.spoiler) f = f or 8
+                if (media.live_photo && media.document != null) f = f or 16 else media.live_photo = false
+                media.flags = f
+            }
+            is TLRPC.TL_messageMediaDocument -> {
+                if (media.document == null && media.ttl_seconds == 0) return null
+                sanitizeDocument(media.document)
+                media.alt_documents?.forEach(::sanitizeDocument)
+                sanitizePhoto(media.video_cover)
+                var f = 0
+                if (media.document != null) f = f or 1
+                if (media.ttl_seconds != 0) f = f or 4
+                if (media.nopremium) f = f or 8
+                if (media.spoiler) f = f or 16
+                if (!media.alt_documents.isNullOrEmpty()) f = f or 32
+                if (media.video) f = f or 64
+                if (media.round) f = f or 128
+                if (media.voice) f = f or 256
+                if (media.video_cover != null) f = f or 512
+                if (media.video_timestamp != 0) f = f or 1024
+                if (media.live_photo) f = f or 2048
+                if (media.webpage != null) f = f or 4096
+                media.flags = f
+            }
+            is TLRPC.TL_messageMediaWebPage -> {
+                if (media.webpage == null) return null
+                sanitizePhoto(media.webpage.photo)
+                sanitizeDocument(media.webpage.document)
+            }
+            is TLRPC.TL_messageMediaStory -> {
+                if (media.peer == null) return null
+                var f = 0
+                if (media.storyItem != null) {
+                    media.storyItem.media = sanitizeMedia(media.storyItem.media)
+                    f = f or 1
+                }
+                if (media.via_mention) f = f or 2
+                media.flags = f
+            }
+        }
+        return media.takeIf(::canSerialize)
+    }
+
+    /**
+     * Rebuilds TL_message flags strictly from populated non-null fields so serializeToStream()
+     * inside ArchiveStore.saveDeletedMessage() can never NPE on AyuGram bits whose backing
+     * objects aren't stored in AyuGram's SQLite schema.
+     */
+    private fun syncMessageFlags(msg: TLRPC.TL_message) {
+        if (msg.message == null) msg.message = ""
+        if (msg.peer_id == null) msg.peer_id = TLRPC.TL_peerUser()
+        if (msg.entities == null) msg.entities = ArrayList()
+        msg.fwd_from = sanitizeFwdHeader(msg.fwd_from)
+        msg.reply_to = sanitizeReplyHeader(msg.reply_to)
+        msg.media = sanitizeMedia(msg.media)
+        if (msg.reply_markup != null && !canSerialize(msg.reply_markup)) msg.reply_markup = null
+
+        var f = 0
+        if (msg.out) f = f or (1 shl 1)
+        if (msg.fwd_from != null) f = f or (1 shl 2)
+        if (msg.reply_to != null) f = f or (1 shl 3)
+        if (msg.mentioned) f = f or (1 shl 4)
+        if (msg.media_unread) f = f or (1 shl 5)
+        if (msg.reply_markup != null) f = f or (1 shl 6)
+        if (msg.entities.isNotEmpty()) f = f or (1 shl 7)
+        if (msg.from_id != null) f = f or (1 shl 8)
+        if (msg.media != null) f = f or (1 shl 9)
+        if (msg.views != 0 || msg.forwards != 0) f = f or (1 shl 10)
+        if (msg.silent) f = f or (1 shl 13)
+        if (msg.post) f = f or (1 shl 14)
+        if (msg.edit_date != 0) f = f or (1 shl 15)
+        if (msg.post_author != null) f = f or (1 shl 16)
+        if (msg.grouped_id != 0L) f = f or (1 shl 17)
+        if (msg.from_scheduled) f = f or (1 shl 18)
+        if (msg.legacy) f = f or (1 shl 19)
+        if (msg.edit_hide) f = f or (1 shl 21)
+        if (msg.pinned) f = f or (1 shl 24)
+        if (msg.noforwards) f = f or (1 shl 26)
+        if (msg.invert_media) f = f or (1 shl 27)
+        msg.flags = f
+        msg.flags2 = 0
+    }
+
+    private fun prepareMessageForArchive(msg: TLRPC.TL_message): Int {
+        syncMessageFlags(msg)
+        if (canSerialize(msg)) return 0
+        if (msg.reply_markup != null) {
+            msg.reply_markup = null
+            syncMessageFlags(msg)
+            if (canSerialize(msg)) return 1
+        }
+        if (msg.media != null) {
+            msg.media = null
+            syncMessageFlags(msg)
+            if (canSerialize(msg)) return 1
+        }
+        if (msg.entities.isNotEmpty()) {
+            msg.entities = ArrayList()
+            syncMessageFlags(msg)
+            if (canSerialize(msg)) return 1
+        }
+        if (msg.reply_to != null || msg.fwd_from != null) {
+            msg.reply_to = null
+            msg.fwd_from = null
+            syncMessageFlags(msg)
+            if (canSerialize(msg)) return 1
+        }
+        return -1
+    }
 
     private fun buildMedia(
         docType: Int,
@@ -339,7 +548,7 @@ object AyuBackupHelper {
                         media.document.localPath = resolvedPath
                     }
                 }
-                return media to resolvedPath
+                return sanitizeMedia(media) to resolvedPath
             }
         }
         if (docType == DOC_PHOTO && existingFile != null) {
@@ -351,6 +560,7 @@ object AyuBackupHelper {
                 flags = 1
                 photo = TLRPC.TL_photo().apply {
                     has_stickers = false
+                    file_reference = ByteArray(0)
                     date = msgDate
                     sizes.add(TLRPC.TL_photoSize().apply {
                         size = existingFile.length().toInt()
@@ -360,16 +570,18 @@ object AyuBackupHelper {
                     })
                 }
             }
-            return media to resolvedPath
+            return sanitizeMedia(media) to resolvedPath
         }
         if (docType == DOC_FILE) {
             val deserializedMedia = deserializeOne(docBytes) { d -> TLRPC.MessageMedia.TLdeserialize(d, d.readInt32(false), false) }
             if (deserializedMedia != null) {
                 if (resolvedPath != null) deserializedMedia.document?.localPath = resolvedPath
-                return deserializedMedia to resolvedPath
+                val clean = sanitizeMedia(deserializedMedia)
+                if (clean != null) return clean to resolvedPath
             }
             if (existingFile != null) {
                 val doc = TLRPC.TL_document().apply {
+                    file_reference = ByteArray(0)
                     date = msgDate
                     localPath = existingFile.absolutePath
                     file_name = existingFile.name
@@ -380,12 +592,13 @@ object AyuBackupHelper {
                     for (ps in deserializeMultiple(thumbsBytes) { d -> TLRPC.PhotoSize.TLdeserialize(0L, 0L, 0L, d, d.readInt32(false), false) }) {
                         if (ps.bytes != null && ps.bytes.isNotEmpty()) thumbs.add(ps)
                     }
+                    flags = if (thumbs.isNotEmpty()) 1 else 0
                 }
                 val media = TLRPC.TL_messageMediaDocument().apply {
                     flags = 1
                     document = doc
                 }
-                return media to resolvedPath
+                return sanitizeMedia(media) to resolvedPath
             }
         }
         return null to resolvedPath
@@ -418,6 +631,8 @@ object AyuBackupHelper {
         var deleted = 0
         var edited = 0
         var mediaLinked = 0
+        var skipped = 0
+        var sanitized = 0
         var contactEmojis = false
         val extractedDb = File(AndroidUtilities.getCacheDir(), "ayu-zip-${System.currentTimeMillis()}.sqlite")
         val mediaOutDir = File(ApplicationLoader.applicationContext.getExternalFilesDir(null) ?: ApplicationLoader.applicationContext.filesDir, "archive")
@@ -454,11 +669,13 @@ object AyuBackupHelper {
                 deleted = r.deleted
                 edited = r.edited
                 mediaLinked = r.mediaLinked
+                skipped = r.skipped
+                sanitized = r.sanitized
             }
         } finally {
             extractedDb.delete()
         }
-        return ImportResult(deleted, edited, mediaLinked, contactEmojis, replace)
+        return ImportResult(deleted, edited, mediaLinked, contactEmojis, replace, skipped = skipped, sanitized = sanitized)
     }
 
     private fun tableColumns(db: SQLiteDatabase, table: String): Map<String, Int> {
@@ -501,6 +718,235 @@ object AyuBackupHelper {
         return remap[rawPath.substringAfterLast('/')] ?: rawPath
     }
 
+    private class PreparedDeleted(
+        val dialogId: Long,
+        val msgId: Int,
+        val fromId: Long,
+        val text: String,
+        val date: Int,
+        val deletedAt: Int,
+        val resolvedPath: String?,
+        val msg: TLRPC.TL_message,
+    )
+
+    private class PreparedEdit(
+        val dialogId: Long,
+        val msgId: Int,
+        val fromId: Long,
+        val date: Int,
+        val archivedAt: Int,
+        val text: String,
+        val entitiesWrapper: TLRPC.TL_textWithEntities?,
+        val media: TLRPC.MessageMedia?,
+        val resolvedPath: String?,
+    )
+
+    private fun readDeletedRow(
+        c: Cursor,
+        mc: MessagesController,
+        nowSec: Int,
+        mediaRemap: Map<String, String>,
+    ): PreparedDeleted? {
+        val dialogId = c.optLong(c.idx("dialogId", "dialog_id"))
+        val msgId = c.optInt(c.idx("messageId", "msg_id"))
+        if (dialogId == 0L || msgId == 0) return null
+        val fromId = c.optLong(c.idx("fromId", "from_id"))
+        val date = c.optInt(c.idx("date", "entityCreateDate"), nowSec)
+        val deletedAt = c.optInt(c.idx("entityCreateDate", "date"), nowSec)
+        val flags = c.optInt(c.idx("flags"))
+        val text = c.optString(c.idx("text")).orEmpty()
+        val rawPath = resolveRemappedPath(c.optString(c.idx("mediaPath")), mediaRemap)
+
+        val msg = TLRPC.TL_message().apply {
+            id = msgId
+            realId = msgId
+            dialog_id = dialogId
+            grouped_id = c.optLong(c.idx("groupedId"))
+            peer_id = peerFromId(mc, c.optLong(c.idx("peerId"), dialogId))
+            from_id = peerFromId(mc, if (fromId != 0L) fromId else dialogId)
+            this.date = date
+            edit_date = c.optInt(c.idx("editDate"))
+            unread = (flags and 1) != 0
+            out = (flags and 2) != 0
+            mentioned = (flags and 16) != 0
+            media_unread = (flags and 32) != 0
+            silent = (flags and LiteMode.FLAG_ANIMATED_EMOJI_REACTIONS_NOT_PREMIUM) != 0
+            post = (flags and 16384) != 0
+            from_scheduled = (flags and 262144) != 0
+            legacy = (flags and 524288) != 0
+            edit_hide = (flags and 2097152) != 0
+            pinned = (flags and 16777216) != 0
+            noforwards = false
+            views = c.optInt(c.idx("views"))
+            forwards = c.optInt(c.idx("forwards"))
+            message = text
+            entities = deserializeMultiple(c.optBlob(c.idx("textEntities"))) { d ->
+                TLRPC.MessageEntity.TLdeserialize(d, d.readInt32(false), false)
+            }
+            val fwdFromId = c.optLong(c.idx("fwdFromId"))
+            val fwdName = c.optString(c.idx("fwdName"))
+            if ((flags and 4) != 0 || fwdFromId != 0L || !fwdName.isNullOrEmpty()) {
+                fwd_from = TLRPC.TL_messageFwdHeader().apply {
+                    if (fwdFromId != 0L) from_id = mc.getPeer(fwdFromId)
+                    from_name = fwdName
+                    this.date = c.optInt(c.idx("fwdDate"))
+                    post_author = c.optString(c.idx("fwdPostAuthor"))
+                }
+            }
+            val rMsgId = c.optInt(c.idx("replyMessageId"))
+            if ((flags and 8) != 0 || rMsgId != 0) {
+                val rp = c.optLong(c.idx("replyPeerId"))
+                reply_to = TLRPC.TL_messageReplyHeader().apply {
+                    reply_to_msg_id = rMsgId
+                    if (rp != 0L) reply_to_peer_id = mc.getPeer(rp)
+                    reply_to_top_id = c.optInt(c.idx("replyTopId"))
+                    forum_topic = c.optInt(c.idx("replyForumTopic")) != 0
+                    quote = c.optInt(c.idx("replyQuote")) != 0
+                    quote_text = c.optString(c.idx("replyQuoteText"))
+                    quote_entities = deserializeMultiple(c.optBlob(c.idx("replyQuoteEntities"))) { d ->
+                        TLRPC.MessageEntity.TLdeserialize(d, d.readInt32(false), false)
+                    }
+                    reply_from = deserializeOne(c.optBlob(c.idx("replyFromSerialized"))) { d ->
+                        TLRPC.MessageFwdHeader.TLdeserialize(d, d.readInt32(false), false)
+                    }
+                }
+            }
+            reply_markup = deserializeOne(c.optBlob(c.idx("replyMarkupSerialized"))) { d ->
+                TLRPC.ReplyMarkup.TLdeserialize(d, d.readInt32(false), false)
+            }
+        }
+
+        val (mediaObj, resolvedPath) = buildMedia(
+            c.optInt(c.idx("documentType")),
+            c.optBlob(c.idx("documentSerialized")),
+            c.optBlob(c.idx("thumbsSerialized")),
+            c.optBlob(c.idx("documentAttributesSerialized")),
+            c.optString(c.idx("mimeType")),
+            rawPath,
+            date,
+        )
+        if (mediaObj != null) msg.media = mediaObj
+        if (resolvedPath != null) msg.attachPath = resolvedPath
+        return PreparedDeleted(dialogId, msgId, fromId, text, date, deletedAt, resolvedPath, msg)
+    }
+
+    private fun readEditedRow(
+        c: Cursor,
+        nowSec: Int,
+        mediaRemap: Map<String, String>,
+    ): PreparedEdit? {
+        val dialogId = c.optLong(c.idx("dialogId", "dialog_id"))
+        val msgId = c.optInt(c.idx("messageId", "msg_id"))
+        if (dialogId == 0L || msgId == 0) return null
+        val fromId = c.optLong(c.idx("fromId", "from_id"))
+        val date = c.optInt(c.idx("date", "entityCreateDate"), nowSec)
+        val archivedAt = c.optInt(c.idx("entityCreateDate", "date"), nowSec)
+        val text = c.optString(c.idx("text")).orEmpty()
+        val entities = deserializeMultiple(c.optBlob(c.idx("textEntities"))) { d ->
+            TLRPC.MessageEntity.TLdeserialize(d, d.readInt32(false), false)
+        }
+        val entitiesWrapper = if (entities.isEmpty()) null else TLRPC.TL_textWithEntities().apply {
+            this.text = text
+            this.entities = entities
+        }.takeIf(::canSerialize)
+        val rawPath = resolveRemappedPath(c.optString(c.idx("mediaPath")), mediaRemap)
+        val (mediaObj, resolvedPath) = buildMedia(
+            c.optInt(c.idx("documentType")),
+            c.optBlob(c.idx("documentSerialized")),
+            c.optBlob(c.idx("thumbsSerialized")),
+            c.optBlob(c.idx("documentAttributesSerialized")),
+            c.optString(c.idx("mimeType")),
+            rawPath,
+            date,
+        )
+        return PreparedEdit(dialogId, msgId, fromId, date, archivedAt, text, entitiesWrapper, mediaObj, resolvedPath)
+    }
+
+    private val NON_BLOB_DELETED_COLS = listOf(
+        "dialogId", "dialog_id", "messageId", "msg_id", "peerId", "fromId", "from_id",
+        "groupedId", "date", "editDate", "entityCreateDate", "flags", "views", "forwards",
+        "fwdFromId", "fwdName", "fwdDate", "fwdPostAuthor",
+        "replyMessageId", "replyPeerId", "replyTopId", "replyForumTopic", "replyQuote", "replyQuoteText",
+        "text", "mediaPath", "documentType", "mimeType",
+    )
+
+    private val NON_BLOB_EDITED_COLS = listOf(
+        "dialogId", "dialog_id", "messageId", "msg_id", "fromId", "from_id",
+        "date", "entityCreateDate", "text", "mediaPath", "documentType", "mimeType",
+    )
+
+    /**
+     * Iterates a source SQLite table in rowid pages so a single >2 MB row can never crash
+     * Android's CursorWindow; oversized rows fall back to reading metadata columns without blobs.
+     */
+    private fun forEachRowPaged(
+        src: SQLiteDatabase,
+        table: String,
+        fallbackCols: List<String>,
+        onRow: (Cursor, Boolean) -> Unit,
+    ) {
+        val availableCols = tableColumns(src, table).keys
+        val safeCols = fallbackCols.filter { it in availableCols }.joinToString(", ") { "`$it`" }
+        var lastRowId = Long.MIN_VALUE
+        var useRowId = true
+        while (useRowId) {
+            val ids = ArrayList<Long>()
+            var fetched = 0
+            try {
+                src.rawQuery(
+                    "SELECT rowid AS _ayu_rid, * FROM `$table` WHERE rowid > $lastRowId ORDER BY rowid LIMIT 200",
+                    null,
+                ).use { c ->
+                    val iRid = c.getColumnIndex("_ayu_rid")
+                    if (iRid < 0) {
+                        useRowId = false
+                    } else {
+                        while (c.moveToNext()) {
+                            lastRowId = c.getLong(iRid)
+                            fetched++
+                            onRow(c, false)
+                        }
+                    }
+                }
+                if (!useRowId) break
+                if (fetched < 200) return
+            } catch (e: SQLiteBlobTooBigException) {
+                FileLog.e("AyuBackupHelper: oversized row in $table near rowid $lastRowId, retrying row-by-row", e)
+                src.rawQuery(
+                    "SELECT rowid FROM `$table` WHERE rowid > $lastRowId ORDER BY rowid LIMIT 200",
+                    null,
+                ).use { c ->
+                    while (c.moveToNext()) ids.add(c.getLong(0))
+                }
+                if (ids.isEmpty()) return
+                for (rid in ids) {
+                    lastRowId = rid
+                    try {
+                        src.rawQuery("SELECT * FROM `$table` WHERE rowid = $rid", null).use { rc ->
+                            if (rc.moveToFirst()) onRow(rc, false)
+                        }
+                    } catch (re: SQLiteBlobTooBigException) {
+                        if (safeCols.isNotEmpty()) {
+                            src.rawQuery("SELECT $safeCols FROM `$table` WHERE rowid = $rid", null).use { sc ->
+                                if (sc.moveToFirst()) onRow(sc, true)
+                            }
+                        }
+                    }
+                }
+                if (ids.size < 200) return
+            } catch (e: Exception) {
+                if (lastRowId == Long.MIN_VALUE) {
+                    useRowId = false
+                } else {
+                    throw e
+                }
+            }
+        }
+        src.rawQuery("SELECT * FROM `$table`", null).use { c ->
+            while (c.moveToNext()) onRow(c, false)
+        }
+    }
+
     private fun importSqlite(
         account: Int,
         file: File,
@@ -510,215 +956,132 @@ object AyuBackupHelper {
         var deletedCount = 0
         var editedCount = 0
         var mediaLinked = 0
+        var skipped = 0
+        var sanitized = 0
+        var loggedRowErrors = 0
         val mc = MessagesController.getInstance(account)
+
         SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { src ->
             if (!src.isDatabaseIntegrityOk) error("SQLite integrity check failed")
+            val hasDeleted = hasTable(src, "DeletedMessage")
+            val hasEdited = hasTable(src, "EditedMessage")
+            if (!hasDeleted && !hasEdited) {
+                error("No DeletedMessage or EditedMessage table found in SQLite database")
+            }
             val nowSec = (System.currentTimeMillis() / 1000L).toInt()
-            ArchiveDatabase.write(account) { archive ->
-                val dst = archive.db
-                val own = archive.userId
-                if (replace) {
-                    dst.exec("DELETE FROM entiny_deleted WHERE user_id = ?", own)
-                    dst.exec("DELETE FROM entiny_edits WHERE user_id = ?", own)
-                }
+            var clearedForReplace = false
 
-                if (hasTable(src, "DeletedMessage")) {
-                    src.rawQuery("SELECT * FROM `DeletedMessage`", null).use { c ->
-                        val iDialog = c.idx("dialogId", "dialog_id")
-                        val iMsg = c.idx("messageId", "msg_id")
-                        val iPeer = c.idx("peerId")
-                        val iFrom = c.idx("fromId", "from_id")
-                        val iGroup = c.idx("groupedId")
-                        val iDate = c.idx("date", "entityCreateDate")
-                        val iEditDate = c.idx("editDate")
-                        val iDelAt = c.idx("entityCreateDate", "date")
-                        val iFlags = c.idx("flags")
-                        val iViews = c.idx("views")
-                        val iFwds = c.idx("forwards")
-                        val iFwdFlags = c.idx("fwdFlags")
-                        val iFwdFromId = c.idx("fwdFromId")
-                        val iFwdName = c.idx("fwdName")
-                        val iFwdDate = c.idx("fwdDate")
-                        val iFwdAuthor = c.idx("fwdPostAuthor")
-                        val iReplyFlags = c.idx("replyFlags")
-                        val iReplyMsgId = c.idx("replyMessageId")
-                        val iReplyPeerId = c.idx("replyPeerId")
-                        val iReplyTopId = c.idx("replyTopId")
-                        val iReplyForum = c.idx("replyForumTopic")
-                        val iReplyQuote = c.idx("replyQuote")
-                        val iReplyQuoteText = c.idx("replyQuoteText")
-                        val iReplyQuoteEnt = c.idx("replyQuoteEntities")
-                        val iReplyFrom = c.idx("replyFromSerialized")
-                        val iText = c.idx("text")
-                        val iEntities = c.idx("textEntities")
-                        val iMediaPath = c.idx("mediaPath")
-                        val iDocType = c.idx("documentType")
-                        val iDocSer = c.idx("documentSerialized")
-                        val iThumbs = c.idx("thumbsSerialized")
-                        val iAttrs = c.idx("documentAttributesSerialized")
-                        val iMime = c.idx("mimeType")
-                        val iMarkup = c.idx("replyMarkupSerialized")
-
-                        while (c.moveToNext()) {
-                            val dialogId = c.optLong(iDialog)
-                            val msgId = c.optInt(iMsg)
-                            if (dialogId == 0L || msgId == 0) continue
-                            val fromId = c.optLong(iFrom)
-                            val date = c.optInt(iDate, nowSec)
-                            val deletedAt = c.optInt(iDelAt, nowSec)
-                            val flags = c.optInt(iFlags)
-                            val text = c.optString(iText).orEmpty()
-                            val rawPath = resolveRemappedPath(c.optString(iMediaPath), mediaRemap)
-
-                            val msg = TLRPC.TL_message().apply {
-                                id = msgId
-                                realId = msgId
-                                dialog_id = dialogId
-                                grouped_id = c.optLong(iGroup)
-                                peer_id = peerFromId(mc, c.optLong(iPeer, dialogId))
-                                from_id = peerFromId(mc, if (fromId != 0L) fromId else dialogId)
-                                this.date = date
-                                edit_date = c.optInt(iEditDate)
-                                this.flags = flags
-                                unread = (flags and 1) != 0
-                                out = (flags and 2) != 0
-                                mentioned = (flags and 16) != 0
-                                media_unread = (flags and 32) != 0
-                                silent = (flags and LiteMode.FLAG_ANIMATED_EMOJI_REACTIONS_NOT_PREMIUM) != 0
-                                post = (flags and 16384) != 0
-                                from_scheduled = (flags and 262144) != 0
-                                legacy = (flags and 524288) != 0
-                                edit_hide = (flags and 2097152) != 0
-                                pinned = (flags and 16777216) != 0
-                                noforwards = false
-                                views = c.optInt(iViews)
-                                forwards = c.optInt(iFwds)
-                                message = text
-                                entities = deserializeMultiple(c.optBlob(iEntities)) { d ->
-                                    TLRPC.MessageEntity.TLdeserialize(d, d.readInt32(false), false)
-                                }
-                                if ((flags and 4) != 0 || c.optLong(iFwdFromId) != 0L || !c.optString(iFwdName).isNullOrEmpty()) {
-                                    this.flags = this.flags or 4
-                                    fwd_from = TLRPC.TL_messageFwdHeader().apply {
-                                        this.flags = c.optInt(iFwdFlags)
-                                        val ff = c.optLong(iFwdFromId)
-                                        if (ff != 0L) from_id = mc.getPeer(ff)
-                                        from_name = c.optString(iFwdName)
-                                        this.date = c.optInt(iFwdDate)
-                                        post_author = c.optString(iFwdAuthor)
-                                    }
-                                }
-                                val rMsgId = c.optInt(iReplyMsgId)
-                                if ((flags and 8) != 0 || rMsgId != 0) {
-                                    this.flags = this.flags or 8
-                                    reply_to = TLRPC.TL_messageReplyHeader().apply {
-                                        this.flags = c.optInt(iReplyFlags)
-                                        reply_to_msg_id = rMsgId
-                                        val rp = c.optLong(iReplyPeerId)
-                                        if (rp != 0L) reply_to_peer_id = mc.getPeer(rp)
-                                        reply_to_top_id = c.optInt(iReplyTopId)
-                                        forum_topic = c.optInt(iReplyForum) != 0
-                                        quote = c.optInt(iReplyQuote) != 0
-                                        quote_text = c.optString(iReplyQuoteText)
-                                        quote_entities = deserializeMultiple(c.optBlob(iReplyQuoteEnt)) { d ->
-                                            TLRPC.MessageEntity.TLdeserialize(d, d.readInt32(false), false)
-                                        }
-                                        reply_from = deserializeOne(c.optBlob(iReplyFrom)) { d ->
-                                            TLRPC.MessageFwdHeader.TLdeserialize(d, d.readInt32(false), false)
-                                        }
-                                    }
-                                }
-                                reply_markup = deserializeOne(c.optBlob(iMarkup)) { d ->
-                                    TLRPC.ReplyMarkup.TLdeserialize(d, d.readInt32(false), false)
-                                }
-                            }
-
-                            val (mediaObj, resolvedPath) = buildMedia(
-                                c.optInt(iDocType), c.optBlob(iDocSer), c.optBlob(iThumbs),
-                                c.optBlob(iAttrs), c.optString(iMime), rawPath, date,
-                            )
-                            if (mediaObj != null) {
-                                msg.media = mediaObj
-                                msg.flags = msg.flags or 512
-                            }
-                            var fileKey: String? = null
-                            if (resolvedPath != null && registerLegacyFile(archive, resolvedPath, deletedAt.toLong())) {
-                                msg.attachPath = resolvedPath
-                                fileKey = resolvedPath
-                                mediaLinked++
-                            }
-
-                            ArchiveStore.saveDeletedMessage(archive, dialogId, msgId, fromId, text, date, deletedAt, fileKey, msg)
-                            deletedCount++
-                        }
+            fun flushDeleted(batch: MutableList<PreparedDeleted>) {
+                if (batch.isEmpty() && !(replace && !clearedForReplace)) return
+                val snapshot = ArrayList(batch)
+                batch.clear()
+                ArchiveDatabase.write(account) { archive ->
+                    val dst = archive.db
+                    val own = archive.userId
+                    if (replace && !clearedForReplace) {
+                        dst.exec("DELETE FROM entiny_deleted WHERE user_id = ?", own)
+                        dst.exec("DELETE FROM entiny_edits WHERE user_id = ?", own)
+                        clearedForReplace = true
                     }
-                }
-
-                if (hasTable(src, "EditedMessage")) {
-                    src.rawQuery("SELECT * FROM `EditedMessage`", null).use { c ->
-                        val iDialog = c.idx("dialogId", "dialog_id")
-                        val iMsg = c.idx("messageId", "msg_id")
-                        val iFrom = c.idx("fromId", "from_id")
-                        val iDate = c.idx("date", "entityCreateDate")
-                        val iArch = c.idx("entityCreateDate", "date")
-                        val iText = c.idx("text")
-                        val iEntities = c.idx("textEntities")
-                        val iMediaPath = c.idx("mediaPath")
-                        val iDocType = c.idx("documentType")
-                        val iDocSer = c.idx("documentSerialized")
-                        val iThumbs = c.idx("thumbsSerialized")
-                        val iAttrs = c.idx("documentAttributesSerialized")
-                        val iMime = c.idx("mimeType")
-
-                        while (c.moveToNext()) {
-                            val dialogId = c.optLong(iDialog)
-                            val msgId = c.optInt(iMsg)
-                            if (dialogId == 0L || msgId == 0) continue
-                            val fromId = c.optLong(iFrom)
-                            val date = c.optInt(iDate, nowSec)
-                            val archivedAt = c.optInt(iArch, nowSec)
-                            val text = c.optString(iText).orEmpty()
-                            val entities = deserializeMultiple(c.optBlob(iEntities)) { d ->
-                                TLRPC.MessageEntity.TLdeserialize(d, d.readInt32(false), false)
-                            }
-                            val rawPath = resolveRemappedPath(c.optString(iMediaPath), mediaRemap)
-                            val (mediaObj, resolvedPath) = buildMedia(
-                                c.optInt(iDocType), c.optBlob(iDocSer), c.optBlob(iThumbs),
-                                c.optBlob(iAttrs), c.optString(iMime), rawPath, date,
-                            )
-                            var fileKey: String? = null
-                            if (resolvedPath != null && registerLegacyFile(archive, resolvedPath, archivedAt.toLong())) {
-                                fileKey = resolvedPath
-                                mediaLinked++
-                            }
-                            val stmt = dst.executeFast(
-                                "INSERT INTO entiny_edits(user_id, dialog_id, msg_id, from_id, date, archived_at, text, entities, media, file_key) " +
-                                    "VALUES($own, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-                            )
-                            try {
-                                stmt.bindLong(1, dialogId)
-                                stmt.bindInteger(2, msgId)
-                                stmt.bindLong(3, fromId)
-                                stmt.bindInteger(4, date)
-                                stmt.bindLong(5, archivedAt.toLong())
-                                stmt.bindString(6, text)
-                                if (entities.isEmpty()) stmt.bindNull(7) else stmt.bindTlObject(7, TLRPC.TL_textWithEntities().apply {
-                                    this.text = text
-                                    this.entities = entities
-                                })
-                                if (mediaObj == null) stmt.bindNull(8) else stmt.bindTlObject(8, mediaObj)
-                                if (fileKey == null) stmt.bindNull(9) else stmt.bindString(9, fileKey)
-                                stmt.step()
-                            } finally {
-                                stmt.dispose()
-                            }
-                            editedCount++
+                    for (item in snapshot) {
+                        var fileKey: String? = null
+                        if (item.resolvedPath != null && registerLegacyFile(archive, item.resolvedPath, item.deletedAt.toLong())) {
+                            fileKey = item.resolvedPath
+                            mediaLinked++
                         }
+                        ArchiveStore.saveDeletedMessage(
+                            archive, item.dialogId, item.msgId, item.fromId,
+                            item.text, item.date, item.deletedAt, fileKey, item.msg,
+                        )
+                        deletedCount++
                     }
                 }
             }
+
+            fun flushEdited(batch: MutableList<PreparedEdit>) {
+                if (batch.isEmpty() && !(replace && !clearedForReplace)) return
+                val snapshot = ArrayList(batch)
+                batch.clear()
+                ArchiveDatabase.write(account) { archive ->
+                    val dst = archive.db
+                    val own = archive.userId
+                    if (replace && !clearedForReplace) {
+                        dst.exec("DELETE FROM entiny_deleted WHERE user_id = ?", own)
+                        dst.exec("DELETE FROM entiny_edits WHERE user_id = ?", own)
+                        clearedForReplace = true
+                    }
+                    for (item in snapshot) {
+                        var fileKey: String? = null
+                        if (item.resolvedPath != null && registerLegacyFile(archive, item.resolvedPath, item.archivedAt.toLong())) {
+                            fileKey = item.resolvedPath
+                            mediaLinked++
+                        }
+                        val stmt = dst.executeFast(
+                            "INSERT INTO entiny_edits(user_id, dialog_id, msg_id, from_id, date, archived_at, text, entities, media, file_key) " +
+                                "VALUES($own, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                        )
+                        try {
+                            stmt.bindLong(1, item.dialogId)
+                            stmt.bindInteger(2, item.msgId)
+                            stmt.bindLong(3, item.fromId)
+                            stmt.bindInteger(4, item.date)
+                            stmt.bindLong(5, item.archivedAt.toLong())
+                            stmt.bindString(6, item.text)
+                            if (item.entitiesWrapper == null) stmt.bindNull(7) else stmt.bindTlObject(7, item.entitiesWrapper)
+                            if (item.media == null) stmt.bindNull(8) else stmt.bindTlObject(8, item.media)
+                            if (fileKey == null) stmt.bindNull(9) else stmt.bindString(9, fileKey)
+                            stmt.step()
+                        } finally {
+                            stmt.dispose()
+                        }
+                        editedCount++
+                    }
+                }
+            }
+
+            // Read & serialize-check outside ArchiveDatabase.write() so source DB / TL errors are never masked as "Archive is unavailable".
+            val delBatch = ArrayList<PreparedDeleted>(200)
+            if (hasDeleted) {
+                forEachRowPaged(src, "DeletedMessage", NON_BLOB_DELETED_COLS) { c, trimmedBlobs ->
+                    try {
+                        val item = readDeletedRow(c, mc, nowSec, mediaRemap) ?: return@forEachRowPaged
+                        val status = prepareMessageForArchive(item.msg)
+                        if (status < 0) {
+                            skipped++
+                            return@forEachRowPaged
+                        }
+                        if (status > 0 || trimmedBlobs) sanitized++
+                        delBatch.add(item)
+                        if (delBatch.size >= 200) flushDeleted(delBatch)
+                    } catch (e: Exception) {
+                        skipped++
+                        if (loggedRowErrors++ < 5) FileLog.e("AyuBackupHelper: skipped DeletedMessage row", e)
+                    }
+                }
+                flushDeleted(delBatch)
+            }
+
+            val editBatch = ArrayList<PreparedEdit>(200)
+            if (hasEdited) {
+                forEachRowPaged(src, "EditedMessage", NON_BLOB_EDITED_COLS) { c, trimmedBlobs ->
+                    try {
+                        val item = readEditedRow(c, nowSec, mediaRemap) ?: return@forEachRowPaged
+                        if (trimmedBlobs) sanitized++
+                        editBatch.add(item)
+                        if (editBatch.size >= 200) flushEdited(editBatch)
+                    } catch (e: Exception) {
+                        skipped++
+                        if (loggedRowErrors++ < 5) FileLog.e("AyuBackupHelper: skipped EditedMessage row", e)
+                    }
+                }
+                flushEdited(editBatch)
+            }
+
+            if (replace && !clearedForReplace) {
+                flushDeleted(delBatch)
+            }
         }
-        return ImportResult(deletedCount, editedCount, mediaLinked, contactEmojis = false, replaced = replace)
+        return ImportResult(deletedCount, editedCount, mediaLinked, contactEmojis = false, replaced = replace, skipped = skipped, sanitized = sanitized)
     }
 
     private fun createAyuTable(dst: SQLiteDatabase, name: String) {
