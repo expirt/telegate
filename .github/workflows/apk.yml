@@ -14,8 +14,8 @@ on:
         required: false
         default: false
         type: boolean
-      fast_build:
-        description: 'Fast test build (assembleDebug, skips R8/minify for quicker turnaround)'
+      release_r8:
+        description: 'Enable full R8 minify & resource shrinking (slower, smaller APK for final releases)'
         required: false
         default: false
         type: boolean
@@ -53,32 +53,28 @@ jobs:
     needs: prepare
     runs-on: ubuntu-24.04
     timeout-minutes: 180
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
 
     steps:
-      - name: Free disk space
-        uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be
-        with:
-          tool-cache: false
-          android: false
-          dotnet: true
-          haskell: true
-          large-packages: false
-          swap-storage: true
-
-      - name: Add swap
+      - name: Free disk space (fast targeted cleanup)
         run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift &
+          rm_pid=$!
           sudo fallocate -l 10G /inu-swapfile
           sudo chmod 600 /inu-swapfile
           sudo mkswap /inu-swapfile
           sudo swapon /inu-swapfile
-          free -h
+          wait "$rm_pid"
+          df -h / && free -h
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 0
+          fetch-depth: 1
 
       - name: Configure git identity
         run: |
@@ -93,13 +89,12 @@ jobs:
       - name: Set up ccache
         uses: hendrikmuhs/ccache-action@f09c25b45002a07be2955cbe52e8cee55643f89d
         with:
-          append-timestamp: true
-          key: ${{ runner.os }}-ndk-27.2-${{ matrix.name }}-release
+          append-timestamp: false
+          key: ${{ runner.os }}-ndk-27.2-${{ matrix.name }}-v1
           restore-keys: |
-            ${{ runner.os }}-ndk-27.2-${{ matrix.name }}-release
+            ${{ runner.os }}-ndk-27.2-${{ matrix.name }}-
             ${{ runner.os }}-ndk-27.2-
-            ${{ runner.os }}-
-          max-size: 8G
+          max-size: 6G
           save: true
 
       - name: Cache project tools & Rust registries
@@ -123,7 +118,8 @@ jobs:
           path: tgws_prebuilt/${{ matrix.abi }}/libtgwsproxy.so
           key: ${{ runner.os }}-libtgwsproxy-${{ matrix.abi }}-${{ hashFiles('native/tgwsproxy/Cargo.lock', 'native/tgwsproxy/Cargo.toml', 'native/tgwsproxy/src/**') }}
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - id: engine_checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: entinyGram/engine
           path: engine
@@ -144,12 +140,49 @@ jobs:
             /exteragram/overlay/src/fork/helpers/plugins/PythonEngineBridge.kt
             /exteragram/overlay/src/fork/ui/settings/PythonGrantRow.kt
 
+      - name: Restore prepared worktree cache
+        id: wt_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            worktree
+            src/native/vendor
+            src/res/assets/adguard_url_tracking.txt
+            src/plugin-guard
+            src/core/src/main/resources/tl_tables.txt
+          key: ${{ runner.os }}-telegator-wt-v1-${{ steps.engine_checkout.outputs.commit }}-${{ hashFiles('patches.toml', 'patches/**', 'patches-native/**', 'tools/entiny/Cargo.lock', 'tools/entiny/src/**', 'src/engine/**') }}
+
       - name: Prepare patch stack and plugin bridge
+        env:
+          WT_CACHE_HIT: ${{ steps.wt_cache.outputs.cache-hit }}
         run: |
-          cargo entiny setup --ci
-          cargo run --locked --manifest-path engine/Cargo.toml -- bridge trust
-          cargo run --locked --manifest-path engine/Cargo.toml -- bridge check-boundary
-          cargo entiny prepare-host --apply --fetch
+          if [ "$WT_CACHE_HIT" = 'true' ] && [ -d worktree/TMessagesProj_Modules ]; then
+            echo "Restored prepared worktree from cache — skipping clone & 789 patches!"
+            cargo run --locked --manifest-path engine/Cargo.toml -- bridge trust
+            cargo run --locked --manifest-path engine/Cargo.toml -- bridge check-boundary
+            if [ -d engine/exteragram/var/cache ] && [ -n "$(ls -A engine/exteragram/var/cache 2>/dev/null)" ]; then
+              cargo entiny prepare-host --apply
+            else
+              cargo entiny prepare-host --apply --fetch
+            fi
+          else
+            cargo entiny setup --ci
+            cargo run --locked --manifest-path engine/Cargo.toml -- bridge trust
+            cargo run --locked --manifest-path engine/Cargo.toml -- bridge check-boundary
+            cargo entiny prepare-host --apply --fetch
+          fi
+
+      - name: Save clean prepared worktree cache (before Gradle creates build/)
+        if: steps.wt_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            worktree
+            src/native/vendor
+            src/res/assets/adguard_url_tracking.txt
+            src/plugin-guard
+            src/core/src/main/resources/tl_tables.txt
+          key: ${{ steps.wt_cache.outputs.cache-primary-key }}
 
       - name: Write google-services.json
         env:
@@ -174,17 +207,23 @@ jobs:
       - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c
         with:
           cache-read-only: false
-          cache-cleanup: never
+          cache-cleanup: on-success
 
-      - name: Cache Android NDK & CMake
+      - name: Cache Android SDK, NDK & CMake
+        id: android_cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: |
-            ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
+            ${{ env.ANDROID_HOME }}/platforms/android-36
+            ${{ env.ANDROID_HOME }}/build-tools/36.0.0
             ${{ env.ANDROID_HOME }}/cmake/3.31.6
-          key: android-ndk-cmake-27.2.12479018-3.31.6
+            ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
+            ${{ env.ANDROID_HOME }}/licenses
+          key: android-sdk-36-ndk-27.2.12479018-cmake-3.31.6
 
-      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+      - name: Install Android SDK components (on cache miss)
+        if: steps.android_cache.outputs.cache-hit != 'true'
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
         with:
           packages: >-
             platforms;android-36
@@ -215,6 +254,7 @@ jobs:
           ls -lh "worktree/TMessagesProj/jni/${{ matrix.abi }}/libtgwsproxy.so"
 
       - name: Cache inuRustBundle (${{ matrix.abi }})
+        id: inu_rust_cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: worktree/TMessagesProj/build/inuRustBundle
@@ -232,7 +272,8 @@ jobs:
           echo 'kotlin.incremental=true'                                                                    >> ~/.gradle/gradle.properties
           echo 'android.native.buildOutput=verbose'                                                         >> ~/.gradle/gradle.properties
 
-      - name: Install wallet engine Rust target (${{ matrix.rust_target }})
+      - name: Install wallet engine Rust target (on inuRustBundle cache miss)
+        if: steps.inu_rust_cache.outputs.cache-hit != 'true'
         working-directory: worktree/TMessagesProj/jni/gram-wallet
         run: rustup target add ${{ matrix.rust_target }}
 
@@ -241,28 +282,19 @@ jobs:
         env:
           COMMIT_ID: ${{ github.sha }}
           INU_BUILD: ${{ steps.info.outputs.ver-code }}
-          INU_BUILD_TYPE: ${{ (inputs.fast_build == true || inputs.fast_build == 'true') && 'beta' || 'release' }}
+          INU_BUILD_TYPE: ${{ (inputs.release_r8 == true || inputs.release_r8 == 'true') && 'release' || 'beta' }}
           ABI_FILTERS: ${{ matrix.abi }}
-          FAST_BUILD: ${{ inputs.fast_build == true || inputs.fast_build == 'true' }}
           CCACHE_COMPILERCHECK: content
           CCACHE_SLOPPINESS: time_macros,file_macro,include_file_mtime,include_file_ctime,locale,system_headers
           CCACHE_BASEDIR: ${{ github.workspace }}/worktree
         run: |
           ENGINE_PUBLIC_KEY=$(cat ../src/engine/public-key.spki)
-          if [ "$FAST_BUILD" = 'true' ]; then
-            TASK=":TMessagesProj_App:assembleDebug"
-            OUT_APK="TMessagesProj_App/build/outputs/apk/debug/app.apk"
-          else
-            TASK=":TMessagesProj_App:assembleRelease"
-            OUT_APK="TMessagesProj_App/build/outputs/apk/release/app.apk"
-          fi
-          echo "Running $TASK"
-          ./gradlew --no-daemon "$TASK" \
+          OUT_APK="TMessagesProj_App/build/outputs/apk/release/app.apk"
+          echo "Running :TMessagesProj_App:assembleRelease (INU_BUILD_TYPE=$INU_BUILD_TYPE)"
+          ./gradlew --no-daemon :TMessagesProj_App:assembleRelease \
             -Pinu.external.engines=true -Pinu.engine.hostBuild="$COMMIT_ID" \
             -Pinu.engine.publicKey="$ENGINE_PUBLIC_KEY"
-          if [ "$FAST_BUILD" != 'true' ]; then
-            cargo run --locked --manifest-path ../engine/Cargo.toml -- bridge check-host-apk "$OUT_APK"
-          fi
+          cargo run --locked --manifest-path ../engine/Cargo.toml -- bridge check-host-apk "$OUT_APK"
           mkdir -p "$GITHUB_WORKSPACE/out"
           cp "$OUT_APK" "$GITHUB_WORKSPACE/out/telegator-${{ matrix.name }}.apk"
 
