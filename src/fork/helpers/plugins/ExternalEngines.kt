@@ -102,7 +102,23 @@ internal object ExternalEngines {
         PluginEngine.EXTERA -> python?.enabled() == true
     }
 
-    fun pythonSettings(fragment: BaseFragment) = python?.settings(fragment)
+    fun pythonSettings(fragment: BaseFragment) {
+        val host = python
+        if (host == null) {
+            org.telegram.ui.Components.BulletinFactory.of(fragment)
+                .createErrorBulletin("exteraGram engine is not bound yet — restart the app or enable the engine")
+                .show()
+            return
+        }
+        val err = runCatching { host.settings(fragment) }.exceptionOrNull()
+        if (err != null) {
+            FileLog.e("ExternalEngines.pythonSettings", err)
+            val root = generateSequence(err) { it.cause }.last()
+            org.telegram.ui.Components.BulletinFactory.of(fragment)
+                .createErrorBulletin("Cannot open engine settings: ${root.javaClass.simpleName}: ${root.message ?: "error"}")
+                .show()
+        }
+    }
 
     fun pythonPlugins(): List<Plugin> = runCatching { python?.plugins() }.getOrElse {
         FileLog.e(it)

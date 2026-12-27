@@ -66,6 +66,7 @@ class PluginsActivity(private val hasMainTabs: Boolean = false) : SettingsPageAc
     private var safeModeBanner: WarningBanner? = null
     private var devBanner: WarningBanner? = null
     private var reorderSectionId = -1
+    private var visiblePluginCount = PLUGINS_CHUNK_SIZE
     private var marketSeeded = false
     private var compactItem: ActionBarMenuSubItem? = null
     private var removeAllItem: ActionBarMenuSubItem? = null
@@ -251,11 +252,23 @@ class PluginsActivity(private val hasMainTabs: Boolean = false) : SettingsPageAc
         } else {
             if (classic) items.add(UItem.asShadow(null))
             items.add(UItem.asHeader(LocaleController.getString(R.string.InuPluginsInstalled)))
+            val shown = if (plugins.size > visiblePluginCount) plugins.subList(0, visiblePluginCount) else plugins
             reorderSectionId = adapter.reorderSectionStart()
-            plugins.forEachIndexed { i, plugin ->
-                items.add(buildRow(plugin, divider = classic && i != plugins.lastIndex))
+            shown.forEachIndexed { i, plugin ->
+                items.add(buildRow(plugin, divider = classic && i != shown.lastIndex))
             }
             adapter.reorderSectionEnd()
+            val remaining = plugins.size - shown.size
+            if (remaining > 0) {
+                val nextBatch = minOf(PLUGINS_CHUNK_SIZE, remaining)
+                items.add(
+                    UItem.asButton(
+                        BUTTON_MORE_PLUGINS,
+                        R.drawable.arrow_more,
+                        LocaleController.getString(R.string.ShowMore) + " ($nextBatch / $remaining)",
+                    )
+                )
+            }
         }
 
         items.add(UItem.asShadow(null))
@@ -314,8 +327,13 @@ class PluginsActivity(private val hasMainTabs: Boolean = false) : SettingsPageAc
 
     private fun applyReorder(items: List<UItem>) {
         val ordered = items.mapNotNull { it.`object` as? Plugin }
-        if (ordered.size != PluginManager.plugins().size) return
-        PluginManager.setOrder(ordered)
+        val all = PluginManager.plugins()
+        if (ordered.size == all.size) {
+            PluginManager.setOrder(ordered)
+        } else if (ordered.size < all.size && ordered.isNotEmpty()) {
+            val movedIds = ordered.mapTo(HashSet()) { it.id }
+            PluginManager.setOrder(ordered + all.filterNot { it.id in movedIds })
+        }
     }
 
     override fun onClick(item: UItem, view: View, position: Int, x: Float, y: Float) {
@@ -361,6 +379,10 @@ class PluginsActivity(private val hasMainTabs: Boolean = false) : SettingsPageAc
             }
             PYTHON_TOGGLE -> onEngineClick(PluginEngine.EXTERA)
             BUTTON_LOAD -> launchLoad()
+            BUTTON_MORE_PLUGINS -> {
+                visiblePluginCount += PLUGINS_CHUNK_SIZE
+                listView.adapter.update(true)
+            }
             BUTTON_REPOS -> presentFragment(MarketActivity())
             BUTTON_ONLINE_DOTS -> SlopFeatures.openPlugin(this, R.string.InuSlopOnlineDots, "presence-dots")
             BUTTON_BLOCKED_AVATARS -> SlopFeatures.openPlugin(this, R.string.InuSlopBlockedAvatars, "blocked-avatars")
@@ -664,6 +686,7 @@ class PluginsActivity(private val hasMainTabs: Boolean = false) : SettingsPageAc
         private val INU_ACTIONS = InuUtils.generateId()
         private val PYTHON_ACTIONS = InuUtils.generateId()
         private val BUTTON_LOAD = InuUtils.generateId()
+        private val BUTTON_MORE_PLUGINS = InuUtils.generateId()
         private val BUTTON_REPOS = InuUtils.generateId()
         private val SAFE_MODE_BANNER = InuUtils.generateId()
         private val DEV_BANNER = InuUtils.generateId()
@@ -680,6 +703,7 @@ class PluginsActivity(private val hasMainTabs: Boolean = false) : SettingsPageAc
         private const val MENU_IMPORT = 5
         private const val ITEM_BASE = 20000
         private const val REQ_LOAD = 31010
+        private const val PLUGINS_CHUNK_SIZE = 100
 
         @JvmField
         val PAGE = SearchRegistry.Page(
