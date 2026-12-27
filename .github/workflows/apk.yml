@@ -163,6 +163,9 @@ jobs:
             printf '\n\n' >> src/fork/helpers/plugins/PythonEngineBridge.kt
             cat engine/bridge/ExternalPythonHost.kt.in >> src/fork/helpers/plugins/PythonEngineBridge.kt
             cp engine/exteragram/overlay/src/fork/ui/settings/PythonGrantRow.kt src/fork/ui/settings/PythonGrantRow.kt
+            if ! grep -q "ExternalEngines.bind(" src/fork/InuHooks.kt; then
+              python3 -c 'p="src/fork/InuHooks.kt"; s=open(p).read(); t="PluginManager.onAppBoot()"; assert t in s; open(p,"w").write(s.replace(t, t+"\n        desu.inugram.helpers.plugins.ExternalEngines.bind(desu.inugram.helpers.plugins.ExternalPythonHost)", 1))'
+            fi
           else
             cargo entiny setup --ci
             cargo run --locked --manifest-path engine/Cargo.toml -- bridge trust
