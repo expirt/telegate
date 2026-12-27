@@ -1,6 +1,7 @@
 package desu.inugram.helpers.theme
 
 import android.os.Build
+import desu.inugram.InuConfig
 import google_material.Hct
 
 class MonetMaterialPalette private constructor(
