@@ -201,7 +201,7 @@ object FunctionalityVerifier {
             val report = buildString {
                 appendLine("Telegator Functionality Verification Report")
                 appendLine("Generated: $now")
-                appendLine("Version: ${BuildConfig.VERSION_NAME} (${BuildConfig.BUILD_VERSION_STRING})")
+                appendLine("Version: ${desu.inugram.helpers.update.UpdateHelper.stockVersionName} (${BuildConfig.BUILD_VERSION_STRING})")
                 appendLine("Summary: PASS=$passCount, FAIL=$failCount, SKIPPED=$skipCount")
                 appendLine("--------------------------------------------------")
                 for (r in results) {
