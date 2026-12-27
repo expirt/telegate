@@ -3,12 +3,23 @@ package desu.inugram.helpers.theme
 import android.os.Build
 import google_material.Hct
 
-class MonetMaterialPalette private constructor(private val dark: Boolean, private val amoled: Boolean) {
-    private val primary = systemPalette("a1")
-    private val secondary = systemPalette("a2")
-    private val tertiary = systemPalette("a3")
-    private val neutral = systemPalette("n1")
-    private val neutralVariant = systemPalette("n2")
+class MonetMaterialPalette private constructor(
+    private val dark: Boolean,
+    private val amoled: Boolean,
+    private val expressive: Boolean,
+) {
+    private val basePrimary = systemPalette("a1")
+    private val primary = if (expressive) Hct.from(basePrimary.hue, maxOf(basePrimary.chroma, 52.0), basePrimary.tone) else basePrimary
+    private val secondary = if (expressive) {
+        Hct.from((primary.hue + 14.0) % 360.0, maxOf(systemPalette("a2").chroma * 1.45, 28.0), primary.tone)
+    } else systemPalette("a2")
+    private val tertiary = if (expressive) {
+        Hct.from((primary.hue + 60.0) % 360.0, maxOf(systemPalette("a3").chroma * 1.35, 36.0), primary.tone)
+    } else systemPalette("a3")
+    private val baseNeutral = systemPalette("n1")
+    private val neutral = if (expressive) Hct.from(primary.hue, maxOf(baseNeutral.chroma, 8.0), baseNeutral.tone) else baseNeutral
+    private val baseNeutralVariant = systemPalette("n2")
+    private val neutralVariant = if (expressive) Hct.from((primary.hue + 10.0) % 360.0, maxOf(baseNeutralVariant.chroma, 14.0), baseNeutralVariant.tone) else baseNeutralVariant
     private val resolvedRoles = HashMap<String, Int>()
 
     fun resolve(value: String): Int? {
@@ -65,10 +76,11 @@ class MonetMaterialPalette private constructor(private val dark: Boolean, privat
         @JvmStatic
         fun forAsset(assetName: String?): MonetMaterialPalette? {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
+            val expressive = InuConfig.MONET_STYLE.value == MonetStyle.EXPRESSIVE
             return when (MonetStyle.asset(assetName)) {
-                "monet_light_m3.attheme" -> MonetMaterialPalette(dark = false, amoled = false)
-                "monet_dark_m3.attheme" -> MonetMaterialPalette(dark = true, amoled = false)
-                "monet_amoled_m3.attheme" -> MonetMaterialPalette(dark = true, amoled = true)
+                "monet_light_m3.attheme" -> MonetMaterialPalette(dark = false, amoled = false, expressive = expressive)
+                "monet_dark_m3.attheme" -> MonetMaterialPalette(dark = true, amoled = false, expressive = expressive)
+                "monet_amoled_m3.attheme" -> MonetMaterialPalette(dark = true, amoled = true, expressive = expressive)
                 else -> null
             }
         }

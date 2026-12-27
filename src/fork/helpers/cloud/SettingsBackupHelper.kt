@@ -33,6 +33,23 @@ object SettingsBackupHelper {
     fun handles(name: String) = name.endsWith(FILENAME_SUFFIX, true) || name.endsWith(SettingsArchive.SUFFIX, true)
 
     internal const val STOCK_PREF_NAME = "mainconfig"
+    internal const val THEME_PREF_NAME = "themeconfig"
+    private val THEME_KEYS = setOf(
+        "lastDayTheme",
+        "lastDarkTheme",
+        "selectedAutoNightType",
+        "theme",
+        "nighttheme",
+        "accentColor",
+        "customAccentColor",
+        "autoNightBrighnessThreshold",
+        "autoNightScheduleByLocation",
+        "autoNightDayCheckTime",
+        "autoNightSunsetTime",
+        "autoNightSunriseTime",
+        "autoNightCityName",
+        "autoNightLastSunCheckDay",
+    )
     private val STOCK_KEY_TYPES: Map<String, InuConfig.PrefType> = mapOf(
         "direct_share" to InuConfig.PrefType.BOOL,
         "inappCamera" to InuConfig.PrefType.BOOL,
@@ -110,6 +127,7 @@ object SettingsBackupHelper {
         val changedCount: Int,
         val stricterArchive: StricterArchiveLimits?,
         val plugins: List<SettingsArchive.Plugin> = emptyList(),
+        val themePuts: Map<String, Any> = emptyMap(),
     ) {
         fun withoutStricterArchive(): ImportPlan {
             val limits = stricterArchive ?: return this
@@ -165,6 +183,7 @@ object SettingsBackupHelper {
         } else {
             null
         }
+        val themeSub = (root.opt("stock") as? JSONObject)?.optJSONObject(THEME_PREF_NAME)
 
         val byKey = HashMap<String, InuConfig.Item<*>>(InuConfig.items.size)
         for (item in InuConfig.items) {
@@ -212,13 +231,26 @@ object SettingsBackupHelper {
             if (stockEntryDiffers(key, expectedType, value, stockSnap)) diffStock[key] = value
         }
 
+        val diffTheme = LinkedHashMap<String, Any>()
+        if (themeSub != null) {
+            val themeSnap = InuPrefs.of(THEME_PREF_NAME).all
+            for (k in themeSub.keys()) {
+                if (k !in THEME_KEYS) continue
+                val raw = themeSub.opt(k)
+                if (raw == null || raw === JSONObject.NULL) continue
+                val cur = themeSnap[k]
+                if (cur != raw) diffTheme[k] = raw
+            }
+        }
+
         val mergePlan = ImportPlan(
             inuPuts = diffInu,
             inuRemovals = emptySet(),
             stockPuts = diffStock,
             stockRemovals = emptySet(),
-            changedCount = diffInu.size + diffStock.size,
+            changedCount = diffInu.size + diffStock.size + diffTheme.size,
             stricterArchive = detectStricterArchive(diffInu, inuSnap),
+            themePuts = diffTheme,
         )
 
         val hasV2Defaults = root.optString("defaults_profile") == "v2"
@@ -250,8 +282,9 @@ object SettingsBackupHelper {
             inuRemovals = replaceInuRemovals,
             stockPuts = diffStock,
             stockRemovals = replaceStockRemovals,
-            changedCount = replaceInuPuts.size + replaceInuRemovalChanges + diffStock.size + replaceStockRemovals.size,
+            changedCount = replaceInuPuts.size + replaceInuRemovalChanges + diffStock.size + replaceStockRemovals.size + diffTheme.size,
             stricterArchive = detectStricterArchive(replaceInuPuts, inuSnap),
+            themePuts = diffTheme,
         )
 
         return ParseResult.Ok(mergePlan, replacePlan)
@@ -390,12 +423,24 @@ object SettingsBackupHelper {
                 InuConfig.PrefType.STRING_SET -> if (v is Set<*>) sub.put(jsonKey, JSONArray(v.filterIsInstance<String>().sorted()))
             }
         }
+        val themeJson = JSONObject()
+        for ((k, v) in InuPrefs.of(THEME_PREF_NAME).all) {
+            if (k !in THEME_KEYS) continue
+            when (v) {
+                is Boolean, is Int, is Long, is String -> themeJson.put(k, v)
+                is Float -> if (v.isFinite()) themeJson.put(k, v)
+                else -> {}
+            }
+        }
         val root = JSONObject()
         root.put("version", FORMAT_VERSION)
         root.put("exported_at", System.currentTimeMillis())
         root.put("app_version", BuildVars.BUILD_VERSION_STRING)
         root.put("values", values)
-        if (sub.length() > 0) root.put("stock", JSONObject().put(STOCK_PREF_NAME, sub))
+        val stockRoot = JSONObject()
+        if (sub.length() > 0) stockRoot.put(STOCK_PREF_NAME, sub)
+        if (themeJson.length() > 0) stockRoot.put(THEME_PREF_NAME, themeJson)
+        if (stockRoot.length() > 0) root.put("stock", stockRoot)
         return root.toString(2)
     }
 
@@ -452,7 +497,8 @@ object SettingsBackupHelper {
     private fun writePlanToDisk(plan: ImportPlan): Boolean {
         val hasInu = plan.inuPuts.isNotEmpty() || plan.inuRemovals.isNotEmpty()
         val hasStock = plan.stockPuts.isNotEmpty() || plan.stockRemovals.isNotEmpty()
-        if (!hasInu && !hasStock) return true
+        val hasTheme = plan.themePuts.isNotEmpty()
+        if (!hasInu && !hasStock && !hasTheme) return true
 
         val inuPrefs = InuConfig.prefs
         val inuBackup = if (hasInu) snapshotAffected(inuPrefs, plan.inuPuts.keys, plan.inuRemovals) else null
@@ -471,6 +517,21 @@ object SettingsBackupHelper {
                 if (inuBackup != null) rollbackPrefs(inuPrefs, inuBackup, "inugram")
                 return false
             }
+        }
+        if (hasTheme) {
+            val themePrefs = InuPrefs.of(THEME_PREF_NAME)
+            val themeEditor = themePrefs.edit()
+            for ((k, v) in plan.themePuts) {
+                when (v) {
+                    is Boolean -> themeEditor.putBoolean(k, v)
+                    is Int -> themeEditor.putInt(k, v)
+                    is Long -> if (k == "autoNightLastSunCheckDay") themeEditor.putLong(k, v) else themeEditor.putInt(k, v.toInt())
+                    is Double -> themeEditor.putFloat(k, v.toFloat())
+                    is Float -> themeEditor.putFloat(k, v)
+                    is String -> themeEditor.putString(k, v)
+                }
+            }
+            themeEditor.commit()
         }
         return true
     }
@@ -721,7 +782,14 @@ object SettingsBackupHelper {
         }
         runPrefWrite({ writePlanToDisk(plan) }) { ok ->
             ConfigSanitizer.loadAll(InuConfig.prefs, InuConfig.items)
-            if (ok) InuConfig.migrateDialogsFab()
+            if (ok) {
+                InuConfig.migrateDialogsFab()
+                if (plan.themePuts.isNotEmpty() || InuConfig.MONET_STYLE.key in plan.inuPuts || InuConfig.MONET_PRESET_COLOR.key in plan.inuPuts) {
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                        desu.inugram.helpers.theme.MonetHelper.onStyleChanged()
+                    }
+                }
+            }
             if (!isFragmentAlive(fragment)) return@runPrefWrite
             if (!ok) {
                 BulletinFactory.of(fragment).createErrorBulletin(

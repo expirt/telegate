@@ -290,6 +290,7 @@ object InuConfig {
     // snapshot of theme state before Monet was enabled, "day|night|autoNightType"; empty = none
     @JvmField val MONET_PREV = strFlag("monet_prev", "", exportable = false)
     @JvmField val MONET_STYLE = intFlag("monet_style", 0)
+    @JvmField val MONET_PRESET_COLOR = intFlag("monet_preset_color", 0)
 
     class PredictiveBackModeItem : IntItem("predictive_back_mode", MATERIAL3) {
         companion object {

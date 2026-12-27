@@ -1,7 +1,14 @@
 package desu.inugram.ui.settings
 
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.view.Gravity
 import android.view.View
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
+import android.widget.LinearLayout
 import androidx.annotation.RequiresApi
 import desu.inugram.InuConfig
 import desu.inugram.SearchRegistry
@@ -9,15 +16,22 @@ import desu.inugram.helpers.InuUtils
 import desu.inugram.helpers.dialogs.DialogsM3SectionsHelper
 import desu.inugram.helpers.theme.MonetHelper
 import desu.inugram.helpers.theme.MonetStyle
+import org.telegram.messenger.AndroidUtilities.dp
 import org.telegram.messenger.LocaleController
 import org.telegram.messenger.R
+import org.telegram.ui.ActionBar.Theme
 import org.telegram.ui.Cells.TextCheckCell
+import org.telegram.ui.Components.LayoutHelper
 import org.telegram.ui.Components.UItem
 import org.telegram.ui.Components.UniversalAdapter
 
 class Material3SettingsActivity : SettingsPageActivity() {
 
     override fun getTitle(): CharSequence = LocaleController.getString(R.string.InuMaterial3)
+
+    private var presetsExpanded = false
+    private var presetsHeader: MenuElementsHeaderCell? = null
+    private var presetsStrip: HorizontalScrollView? = null
 
     private val m3Group by lazy {
         ExpandableBoolGroup(
@@ -45,6 +59,19 @@ class Material3SettingsActivity : SettingsPageActivity() {
                     monetThemeModeLabel(MonetHelper.getThemeMode()),
                 )
             )
+            val header = presetsHeader ?: MenuElementsHeaderCell(context, resourceProvider).also {
+                presetsHeader = it
+            }
+            header.setState(
+                LocaleController.getString(R.string.TelegatorMonetPresetColors),
+                MonetHelper.presetColorLabel(InuConfig.MONET_PRESET_COLOR.value),
+                presetsExpanded,
+                animate = false,
+            )
+            items.add(UItem.asCustom(ROW_MONET_PRESETS_HEADER, header))
+            if (presetsExpanded) {
+                items.add(UItem.asCustom(ROW_MONET_PRESETS_STRIP, buildPresetsStrip()))
+            }
             items.add(
                 UItem.asButton(
                     BUTTON_MONET_STYLE,
@@ -187,6 +214,7 @@ class Material3SettingsActivity : SettingsPageActivity() {
                     listOf(
                         LocaleController.getString(R.string.InuMonetStyleClassic),
                         LocaleController.getString(R.string.InuMonetStyleMaterial3),
+                        LocaleController.getString(R.string.InuMonetStyleExpressive),
                     ),
                     InuConfig.MONET_STYLE.value,
                 ) { which ->
@@ -195,12 +223,91 @@ class Material3SettingsActivity : SettingsPageActivity() {
                     listView.adapter.update(true)
                 }
             }
+
+            ROW_MONET_PRESETS_HEADER -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                presetsExpanded = !presetsExpanded
+                presetsHeader?.setState(
+                    LocaleController.getString(R.string.TelegatorMonetPresetColors),
+                    MonetHelper.presetColorLabel(InuConfig.MONET_PRESET_COLOR.value),
+                    presetsExpanded,
+                    animate = true,
+                )
+                listView.adapter.update(true)
+            }
         }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun buildPresetsStrip(): HorizontalScrollView {
+        val ctx = context ?: parentActivity!!
+        val selected = InuConfig.MONET_PRESET_COLOR.value
+        val scroll = HorizontalScrollView(ctx).apply {
+            isHorizontalScrollBarEnabled = false
+            clipToPadding = false
+            setPadding(dp(16f), dp(10f), dp(16f), dp(12f))
+        }
+        val row = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        for (preset in MonetHelper.PRESET_COLORS) {
+            val isSelected = preset.id == selected
+            val cell = FrameLayout(ctx).apply {
+                contentDescription = preset.name
+                val ring = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    val fill = if (preset.id == 0) {
+                        Theme.getColor(Theme.key_windowBackgroundWhiteBlueButton, resourceProvider)
+                    } else preset.color
+                    setColor(fill)
+                    if (isSelected) {
+                        setStroke(dp(3f), Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourceProvider))
+                    } else {
+                        setStroke(dp(1f), Color.argb(40, 255, 255, 255))
+                    }
+                }
+                background = ring
+                if (isSelected) {
+                    val check = ImageView(ctx).apply {
+                        setImageResource(R.drawable.ic_ab_done)
+                        setColorFilter(Color.WHITE)
+                    }
+                    addView(check, LayoutHelper.createFrame(20, 20, Gravity.CENTER))
+                } else if (preset.id == 0) {
+                    val icon = ImageView(ctx).apply {
+                        setImageResource(R.drawable.msg_palette)
+                        setColorFilter(Color.WHITE)
+                    }
+                    addView(icon, LayoutHelper.createFrame(20, 20, Gravity.CENTER))
+                }
+                setOnClickListener {
+                    if (InuConfig.MONET_PRESET_COLOR.value == preset.id) return@setOnClickListener
+                    InuConfig.MONET_PRESET_COLOR.value = preset.id
+                    MonetHelper.onPresetColorChanged()
+                    presetsHeader?.setState(
+                        LocaleController.getString(R.string.TelegatorMonetPresetColors),
+                        preset.name,
+                        presetsExpanded,
+                        animate = false,
+                    )
+                    listView.adapter.update(true)
+                }
+            }
+            val lp = LinearLayout.LayoutParams(dp(42f), dp(42f)).apply {
+                marginEnd = dp(10f)
+            }
+            row.addView(cell, lp)
+        }
+        scroll.addView(row)
+        presetsStrip = scroll
+        return scroll
     }
 
     companion object {
         private val BUTTON_MONET_THEME = InuUtils.generateId()
         private val BUTTON_MONET_STYLE = InuUtils.generateId()
+        private val ROW_MONET_PRESETS_HEADER = InuUtils.generateId()
+        private val ROW_MONET_PRESETS_STRIP = InuUtils.generateId()
         private val SECTION_MATERIAL3 = InuUtils.generateId()
         private val TOGGLE_MATERIAL3_SWITCHES = InuUtils.generateId()
         private val TOGGLE_MATERIAL3_SLIDERS = InuUtils.generateId()
@@ -227,7 +334,11 @@ class Material3SettingsActivity : SettingsPageActivity() {
         }
 
         private fun monetStyleLabel(style: Int): String = LocaleController.getString(
-            if (style == MonetStyle.MATERIAL3) R.string.InuMonetStyleMaterial3 else R.string.InuMonetStyleClassic
+            when (style) {
+                MonetStyle.MATERIAL3 -> R.string.InuMonetStyleMaterial3
+                MonetStyle.EXPRESSIVE -> R.string.InuMonetStyleExpressive
+                else -> R.string.InuMonetStyleClassic
+            }
         )
 
         @JvmField
@@ -247,6 +358,7 @@ class Material3SettingsActivity : SettingsPageActivity() {
                 SearchRegistry.Entry("md3-player", R.string.InuMaterial3Player, TOGGLE_MD3_PLAYER),
                 // entiny: slugs kept verbatim from AppearanceSettingsActivity so old deeplinks keep resolving
                 SearchRegistry.Entry("monet-theme", R.string.InuMonetTheme, BUTTON_MONET_THEME),
+                SearchRegistry.Entry("monet-preset-colors", R.string.TelegatorMonetPresetColors, ROW_MONET_PRESETS_HEADER),
                 SearchRegistry.Entry("monet-style", R.string.InuMonetStyle, BUTTON_MONET_STYLE),
                 SearchRegistry.Entry("material3-switches", R.string.InuMaterial3Switches, TOGGLE_MATERIAL3_SWITCHES),
                 SearchRegistry.Entry("material3-sliders", R.string.InuMaterial3Sliders, TOGGLE_MATERIAL3_SLIDERS),

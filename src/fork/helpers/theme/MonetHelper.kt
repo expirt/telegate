@@ -398,10 +398,83 @@ object MonetHelper {
         "mGreen500" to "monetGreen",
     )
 
+    data class PresetColor(val id: Int, val name: String, val color: Int)
+
+    // 0 = system wallpaper; 1..13 = curated Material preset seeds
+    @JvmField
+    val PRESET_COLORS: List<PresetColor> = listOf(
+        PresetColor(0, "System", 0),
+        PresetColor(0xFF4F7DF3.toInt(), "Blue", 0xFF4F7DF3.toInt()),
+        PresetColor(0xFF00A896.toInt(), "Teal", 0xFF00A896.toInt()),
+        PresetColor(0xFF2E9E5B.toInt(), "Green", 0xFF2E9E5B.toInt()),
+        PresetColor(0xFF8BC34A.toInt(), "Lime", 0xFF8BC34A.toInt()),
+        PresetColor(0xFFE0A800.toInt(), "Amber", 0xFFE0A800.toInt()),
+        PresetColor(0xFFFF7043.toInt(), "Orange", 0xFFFF7043.toInt()),
+        PresetColor(0xFFEF5350.toInt(), "Coral", 0xFFEF5350.toInt()),
+        PresetColor(0xFFD32F2F.toInt(), "Red", 0xFFD32F2F.toInt()),
+        PresetColor(0xFFE91E63.toInt(), "Rose", 0xFFE91E63.toInt()),
+        PresetColor(0xFFEC407A.toInt(), "Pink", 0xFFEC407A.toInt()),
+        PresetColor(0xFF8E24AA.toInt(), "Purple", 0xFF8E24AA.toInt()),
+        PresetColor(0xFF5C6BC0.toInt(), "Indigo", 0xFF5C6BC0.toInt()),
+        PresetColor(0xFF00ACC1.toInt(), "Cyan", 0xFF00ACC1.toInt()),
+    )
+
+    private fun presetShade(token: String, seed: Int): Int? {
+        val parts = token.split('_')
+        if (parts.size != 2) return null
+        val family = parts[0]
+        val shade = parts[1].toIntOrNull() ?: return null
+        val tone = when (shade) {
+            0 -> 100.0
+            10 -> 99.0
+            50 -> 95.0
+            100 -> 90.0
+            200 -> 80.0
+            300 -> 70.0
+            400 -> 60.0
+            500 -> 50.0
+            600 -> 40.0
+            700 -> 30.0
+            800 -> 20.0
+            900 -> 10.0
+            1000 -> 0.0
+            else -> return null
+        }
+        val base = Hct.fromInt(seed)
+        val expressive = InuConfig.MONET_STYLE.value == MonetStyle.EXPRESSIVE
+        return when (family) {
+            "a1" -> Hct.from(base.hue, if (expressive) maxOf(base.chroma, 52.0) else maxOf(base.chroma, 36.0), tone).toInt()
+            "a2" -> Hct.from(
+                if (expressive) (base.hue + 14.0) % 360.0 else base.hue,
+                if (expressive) 28.0 else 16.0,
+                tone,
+            ).toInt()
+            "a3" -> Hct.from((base.hue + 60.0) % 360.0, if (expressive) 38.0 else 24.0, tone).toInt()
+            "n1" -> Hct.from(base.hue, if (expressive) 8.0 else 4.0, tone).toInt()
+            "n2" -> Hct.from(if (expressive) (base.hue + 10.0) % 360.0 else base.hue, if (expressive) 14.0 else 8.0, tone).toInt()
+            else -> null
+        }
+    }
+
+    @JvmStatic
+    fun presetColorLabel(color: Int): String =
+        PRESET_COLORS.firstOrNull { it.id == color }?.name ?: "Custom"
+
+    @JvmStatic
+    fun onPresetColorChanged() {
+        clearThemeColorCaches()
+        if (Theme.getActiveTheme()?.inu_isMonet() == true) reapplyActiveTheme()
+    }
+
     private fun resolveColor(color: String): Int {
         aliases[color]?.let { return resolveColor(it) }
         if (color == "mBlack") return Color.BLACK
         if (color == "mWhite") return Color.WHITE
+
+        val preset = InuConfig.MONET_PRESET_COLOR.value
+        if (preset != 0) {
+            presetShade(color, preset)?.let { return it }
+        }
 
         val id = ids[color]
         if (id != null) {
@@ -561,6 +634,8 @@ object MonetHelper {
     private fun getMonetSignature(): Long {
         val context = ApplicationLoader.applicationContext
         var signature = 1125899906842597L
+        signature = (signature xor InuConfig.MONET_STYLE.value.toLong()) * 1099511628211L
+        signature = (signature xor (InuConfig.MONET_PRESET_COLOR.value.toLong() and 0xFFFFFFFFL)) * 1099511628211L
         for (resId in signatureColorIds) {
             signature = (signature xor (context.getColor(resId).toLong() and 0xFFFFFFFFL)) * 1099511628211L
         }
