@@ -258,20 +258,21 @@ class PluginsActivity(private val hasMainTabs: Boolean = false) : SettingsPageAc
                 items.add(buildRow(plugin, divider = classic && i != shown.lastIndex))
             }
             adapter.reorderSectionEnd()
-            val remaining = plugins.size - shown.size
-            if (remaining > 0) {
-                val nextBatch = minOf(PLUGINS_CHUNK_SIZE, remaining)
-                items.add(
-                    UItem.asButton(
-                        BUTTON_MORE_PLUGINS,
-                        R.drawable.arrow_more,
-                        LocaleController.getString(R.string.ShowMore) + " ($nextBatch / $remaining)",
-                    )
-                )
-            }
         }
 
         items.add(UItem.asShadow(null))
+        if (plugins.size > visiblePluginCount) {
+            val remaining = plugins.size - visiblePluginCount
+            val nextBatch = minOf(PLUGINS_CHUNK_SIZE, remaining)
+            items.add(
+                UItem.asButton(
+                    BUTTON_MORE_PLUGINS,
+                    R.drawable.arrow_more,
+                    LocaleController.getString(R.string.ShowMore) + " ($nextBatch / $remaining)",
+                )
+            )
+            items.add(UItem.asShadow(null))
+        }
         if (!BuildConfig.INU_EXTERNAL_ENGINES || PluginManager.isSupported) {
             items.add(UItem.asHeader(LocaleController.getString(R.string.InuPluginsMovedSection)))
             items.add(mkSubPageButton(BUTTON_ONLINE_DOTS, LocaleController.getString(R.string.InuSlopOnlineDots)))
