@@ -103,7 +103,7 @@ jobs:
           save: true
 
       - name: Cache project tools & Rust registries
-        uses: actions/cache@55cc8345863c7cc4c66a29aec7e433d2d1c52a9
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: |
             ~/.cargo/registry/index
@@ -118,7 +118,7 @@ jobs:
 
       - name: Cache prebuilt libtgwsproxy.so (${{ matrix.abi }})
         id: tgws_cache
-        uses: actions/cache@55cc8345863c7cc4c66a29aec7e433d2d1c52a9
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: tgws_prebuilt/${{ matrix.abi }}/libtgwsproxy.so
           key: ${{ runner.os }}-libtgwsproxy-${{ matrix.abi }}-${{ hashFiles('native/tgwsproxy/Cargo.lock', 'native/tgwsproxy/Cargo.toml', 'native/tgwsproxy/src/**') }}
@@ -177,7 +177,7 @@ jobs:
           cache-cleanup: never
 
       - name: Cache Android NDK & CMake
-        uses: actions/cache@55cc8345863c7cc4c66a29aec7e433d2d1c52a9
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: |
             ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
@@ -215,7 +215,7 @@ jobs:
           ls -lh "worktree/TMessagesProj/jni/${{ matrix.abi }}/libtgwsproxy.so"
 
       - name: Cache inuRustBundle (${{ matrix.abi }})
-        uses: actions/cache@55cc8345863c7cc4c66a29aec7e433d2d1c52a9
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: worktree/TMessagesProj/build/inuRustBundle
           key: ${{ runner.os }}-inu-rust-bundle-${{ matrix.abi }}-${{ hashFiles('patches/misc/wallet-engine-source-build.patch', 'worktree/TMessagesProj/jni/wallet-engine/Cargo.lock', 'worktree/TMessagesProj/jni/rust-bundle/Cargo.lock', 'worktree/TMessagesProj/jni/prebuild/**') }}
