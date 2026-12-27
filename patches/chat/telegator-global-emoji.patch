@@ -1,0 +1,13 @@
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/Emoji.java b/TMessagesProj/src/main/java/org/telegram/messenger/Emoji.java
+--- a/TMessagesProj/src/main/java/org/telegram/messenger/Emoji.java
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/Emoji.java
+@@ -648,8 +648,8 @@
+             if ((Build.VERSION.SDK_INT < 23 || Build.VERSION.SDK_INT >= 29)/* && !BuildVars.DEBUG_PRIVATE_VERSION*/ && (i + 1) >= limitCount) {
+                 break;
+             }
+         }
+-        return s;
++        return desu.inugram.helpers.telegator.ContactCustomEmoji.applyGlobal(s, fontMetrics);
+     }
+ 
+     public static CharSequence replaceWithRestrictedEmoji(CharSequence cs, TextView textView, Runnable update) {

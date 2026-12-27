@@ -4091,3 +4091,13 @@ message = "Loop custom emojis infinitely everywhere in the UI."
 author = "Telegator expirt@users.noreply.github.com"
 date = "2026-12-27T17:55:00Z"
 message = "Add Keep for me option when deleting messages or conversations for the other user."
+
+[patches."chat/telegator-global-emoji.patch"]
+author = "Telegator expirt@users.noreply.github.com"
+date = "2026-12-27T21:58:00Z"
+message = "Apply saved contact custom emojis globally inside Emoji.replaceEmoji()."
+
+[patches."appearance/telegator-rounded-emoji.patch"]
+author = "Telegator expirt@users.noreply.github.com"
+date = "2026-12-27T21:58:01Z"
+message = "Round custom emoji corners proportionally everywhere in AnimatedEmojiDrawable."

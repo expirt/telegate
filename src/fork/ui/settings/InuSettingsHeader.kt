@@ -16,7 +16,7 @@ import org.telegram.messenger.R
 import org.telegram.ui.ActionBar.Theme
 import org.telegram.ui.Components.LayoutHelper
 
-class InuSettingsHeader(context: Context) : LinearLayout(context) {
+class InuSettingsHeader(context: Context, onIconClick: (() -> Unit)? = null) : LinearLayout(context) {
 
     private val iconBg = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
@@ -65,6 +65,17 @@ class InuSettingsHeader(context: Context) : LinearLayout(context) {
             AndroidUtilities.dp(10f)
         )
         addView(icon, LayoutHelper.createLinear(56, 56))
+        if (onIconClick != null) {
+            icon.isClickable = true
+            icon.isFocusable = true
+            icon.contentDescription = "Search settings with AI"
+            icon.setOnClickListener {
+                icon.animate().scaleX(0.92f).scaleY(0.92f).setDuration(80).withEndAction {
+                    icon.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
+                }.start()
+                onIconClick()
+            }
+        }
 
         val texts = LinearLayout(context).apply {
             orientation = VERTICAL

@@ -23,6 +23,58 @@ object ContactCustomEmoji {
     private const val KEY_PREFIX = "u_"
     private const val INLINE_PREFIX = "inline_"
 
+    private class GlobalRule(val text: String, val spans: JSONArray)
+    @Volatile private var globalRules: List<GlobalRule>? = null
+
+    private fun invalidateGlobalCache() {
+        globalRules = null
+    }
+
+    private fun getGlobalRules(): List<GlobalRule> {
+        globalRules?.let { return it }
+        val p = prefs() ?: return emptyList()
+        val list = ArrayList<GlobalRule>()
+        for ((k, v) in p.all) {
+            if (!k.startsWith(INLINE_PREFIX) || v !is String) continue
+            try {
+                val obj = JSONObject(v)
+                val f = obj.optString("f", "")
+                val fe = obj.optJSONArray("fe")
+                if (f.isNotEmpty() && fe != null && fe.length() > 0) list.add(GlobalRule(f, fe))
+                val l = obj.optString("l", "")
+                val le = obj.optJSONArray("le")
+                if (l.isNotEmpty() && le != null && le.length() > 0) list.add(GlobalRule(l, le))
+            } catch (_: Exception) {}
+        }
+        // Longer names first so specific matches win before substrings
+        list.sortByDescending { it.text.length }
+        globalRules = list
+        return list
+    }
+
+    /**
+     * Global hook invoked by Emoji.replaceEmoji(...) so saved contact custom emojis render
+     * literally everywhere (collapsed conversation menus, popups, calls, headers, drawers, etc.).
+     */
+    @JvmStatic
+    fun applyGlobal(text: CharSequence?, fm: Paint.FontMetricsInt?): CharSequence? {
+        if (text == null || text.isEmpty()) return text
+        val rules = getGlobalRules()
+        if (rules.isEmpty()) return text
+        val s = text.toString()
+        var sb: SpannableStringBuilder? = null
+        for (rule in rules) {
+            var idx = s.indexOf(rule.text)
+            if (idx < 0) continue
+            val target = sb ?: (text as? SpannableStringBuilder ?: SpannableStringBuilder(text)).also { sb = it }
+            while (idx >= 0) {
+                applySpanArray(target, idx, rule.spans, fm)
+                idx = s.indexOf(rule.text, idx + rule.text.length)
+            }
+        }
+        return sb ?: text
+    }
+
     private fun prefs(): SharedPreferences? {
         val ctx: Context = ApplicationLoader.applicationContext ?: return null
         return ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -76,6 +128,7 @@ object ContactCustomEmoji {
             }
         }
         edit.apply()
+        invalidateGlobalCache()
     }
 
     private fun extractSpansJson(text: CharSequence?): JSONArray {
@@ -101,6 +154,7 @@ object ContactCustomEmoji {
         val le = extractSpansJson(last)
         if (fe.length() == 0 && le.length() == 0) {
             p.edit().remove(INLINE_PREFIX + userId).apply()
+            invalidateGlobalCache()
             return
         }
         try {
@@ -113,6 +167,7 @@ object ContactCustomEmoji {
                 .putString(INLINE_PREFIX + userId, obj.toString())
                 .remove(KEY_PREFIX + userId)
                 .apply()
+            invalidateGlobalCache()
         } catch (e: Exception) {
             FileLog.e("ContactCustomEmoji.saveInlineNames", e)
         }

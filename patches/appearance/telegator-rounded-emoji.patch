@@ -1,0 +1,11 @@
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/AnimatedEmojiDrawable.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/AnimatedEmojiDrawable.java
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Components/AnimatedEmojiDrawable.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/AnimatedEmojiDrawable.java
+@@ -709,6 +709,6 @@
+         }
+         imageReceiver.setAllowDecodeSingleFrame(true);
+-        int roundRadius = 0;
++        int roundRadius = Math.max(dp(4), Math.round(sizedp * AndroidUtilities.density * 0.22f));
+         if (cacheType == CACHE_TYPE_ALERT_PREVIEW_TAB_STRIP || cacheType == CACHE_TYPE_TAB_STRIP || cacheType == CACHE_TYPE_ALERT_PREVIEW_LARGE_50) {
+             roundRadius = dp(6);
+         } else if (cacheType == CACHE_TYPE_ALERT_PREVIEW_LARGE_140) {
