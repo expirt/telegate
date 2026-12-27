@@ -194,7 +194,9 @@ jobs:
 
       - name: Install prebuilt cargo-ndk (on libtgwsproxy cache miss)
         if: steps.tgws_cache.outputs.cache-hit != 'true'
-        uses: taiki-e/install-action@cargo-ndk
+        uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037
+        with:
+          tool: cargo-ndk
 
       - name: Build or restore libtgwsproxy.so (${{ matrix.abi }})
         env:
