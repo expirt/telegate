@@ -209,7 +209,7 @@ jobs:
             cp "tgws_prebuilt/${{ matrix.abi }}/libtgwsproxy.so" "worktree/TMessagesProj/jni/${{ matrix.abi }}/libtgwsproxy.so"
           else
             rustup target add ${{ matrix.rust_target }}
-            cargo ndk --manifest-path native/tgwsproxy/Cargo.toml -t ${{ matrix.abi }} -o worktree/TMessagesProj/jni build --release
+            (cd native/tgwsproxy && cargo ndk -t ${{ matrix.abi }} -o "$GITHUB_WORKSPACE/worktree/TMessagesProj/jni" build --release)
             cp "worktree/TMessagesProj/jni/${{ matrix.abi }}/libtgwsproxy.so" "tgws_prebuilt/${{ matrix.abi }}/libtgwsproxy.so"
           fi
           ls -lh "worktree/TMessagesProj/jni/${{ matrix.abi }}/libtgwsproxy.so"
