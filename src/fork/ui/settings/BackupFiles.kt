@@ -92,6 +92,10 @@ internal object BackupFiles {
     fun onResult(fragment: BaseFragment, request: Int, result: Int, data: Intent?) {
         if (request != REQUEST || result != Activity.RESULT_OK) return
         val uri = data?.data ?: return
+        if (desu.inugram.helpers.archive.AyuBackupHelper.isAyuOrZipUri(uri)) {
+            desu.inugram.helpers.archive.AyuBackupHelper.showImportModeDialog(fragment, uri)
+            return
+        }
         val resolver = fragment.parentActivity?.contentResolver ?: return
         SettingsBackupHelper.startImport(fragment) { resolver.openInputStream(uri) }
     }
