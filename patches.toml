@@ -4081,3 +4081,8 @@ message = "Add an equal-width Share button between NoQuote and Forward in the ch
 author = "Telegator expirt@users.noreply.github.com"
 date = "2026-12-27T14:15:05Z"
 message = "Chunk forwarded message batches larger than 100 items to bypass the server cap."
+
+[patches."appearance/telegator-infinite-emoji-loop.patch"]
+author = "Telegator expirt@users.noreply.github.com"
+date = "2026-12-27T16:45:00Z"
+message = "Loop custom emojis infinitely everywhere in the UI."
