@@ -7,7 +7,7 @@ index a98e347..958853d 100644
          </service>
  
 +        <service
-+            android:name="com.exteragram.messenger.proxy.TgWsProxyService"
++            android:name="desu.inugram.proxy.TgWsProxyService"
 +            android:exported="false"
 +            android:foregroundServiceType="specialUse">
 +            <property

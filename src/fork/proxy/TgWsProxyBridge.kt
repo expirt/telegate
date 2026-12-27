@@ -1,4 +1,4 @@
-package com.exteragram.messenger.proxy
+package desu.inugram.proxy
 
 import android.app.ForegroundServiceStartNotAllowedException
 import android.content.Context

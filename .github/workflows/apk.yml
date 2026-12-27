@@ -3,10 +3,19 @@ name: Build Telegator APK
 on:
   push:
     branches: [ main ]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'changelogs/**'
   workflow_dispatch:
     inputs:
       build_arm7:
         description: 'Also build armeabi-v7a (32-bit) APK'
+        required: false
+        default: false
+        type: boolean
+      fast_build:
+        description: 'Fast test build (assembleDebug, skips R8/minify for quicker turnaround)'
         required: false
         default: false
         type: boolean
@@ -90,20 +99,29 @@ jobs:
             ${{ runner.os }}-ndk-27.2-${{ matrix.name }}-release
             ${{ runner.os }}-ndk-27.2-
             ${{ runner.os }}-
-          max-size: 5G
+          max-size: 8G
           save: true
 
-      - name: Cache project tools
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      - name: Cache project tools & Rust registries
+        uses: actions/cache@55cc8345863c7cc4c66a29aec7e433d2d1c52a9
         with:
           path: |
-            ~/.cargo/registry
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
             tools/entiny/target
             engine/target
-            native/tgwsproxy/target
-          key: ${{ runner.os }}-telegator-tools-${{ hashFiles('tools/entiny/Cargo.lock', 'native/tgwsproxy/Cargo.lock') }}-${{ hashFiles('tools/entiny/src/**') }}
+            engine/exteragram/var/cache
+          key: ${{ runner.os }}-telegator-tools-${{ hashFiles('tools/entiny/Cargo.lock') }}-${{ hashFiles('tools/entiny/src/**') }}
           restore-keys: |
             ${{ runner.os }}-telegator-tools-
+
+      - name: Cache prebuilt libtgwsproxy.so (${{ matrix.abi }})
+        id: tgws_cache
+        uses: actions/cache@55cc8345863c7cc4c66a29aec7e433d2d1c52a9
+        with:
+          path: tgws_prebuilt/${{ matrix.abi }}/libtgwsproxy.so
+          key: ${{ runner.os }}-libtgwsproxy-${{ matrix.abi }}-${{ hashFiles('native/tgwsproxy/Cargo.lock', 'native/tgwsproxy/Cargo.toml', 'native/tgwsproxy/src/**') }}
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -155,10 +173,11 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c
         with:
-          cache-cleanup: always
+          cache-read-only: false
+          cache-cleanup: never
 
       - name: Cache Android NDK & CMake
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        uses: actions/cache@55cc8345863c7cc4c66a29aec7e433d2d1c52a9
         with:
           path: |
             ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
@@ -173,46 +192,77 @@ jobs:
             cmake;3.31.6
             ndk;27.2.12479018
 
-      - name: Build libtgwsproxy.so (${{ matrix.abi }})
-        working-directory: native/tgwsproxy
+      - name: Install prebuilt cargo-ndk (on libtgwsproxy cache miss)
+        if: steps.tgws_cache.outputs.cache-hit != 'true'
+        uses: taiki-e/install-action@cargo-ndk
+
+      - name: Build or restore libtgwsproxy.so (${{ matrix.abi }})
         env:
           ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
+          TGWS_CACHE_HIT: ${{ steps.tgws_cache.outputs.cache-hit }}
         run: |
-          rustup target add ${{ matrix.rust_target }}
-          cargo install cargo-ndk --locked || true
-          mkdir -p ../../worktree/TMessagesProj/jni/${{ matrix.abi }}
-          cargo ndk -t ${{ matrix.abi }} -o ../../worktree/TMessagesProj/jni build --release
-          ls -lh ../../worktree/TMessagesProj/jni/${{ matrix.abi }}/libtgwsproxy.so
+          mkdir -p "worktree/TMessagesProj/jni/${{ matrix.abi }}" "tgws_prebuilt/${{ matrix.abi }}"
+          if [ "$TGWS_CACHE_HIT" = 'true' ] && [ -f "tgws_prebuilt/${{ matrix.abi }}/libtgwsproxy.so" ]; then
+            echo "Restored cached libtgwsproxy.so (${{ matrix.abi }})"
+            cp "tgws_prebuilt/${{ matrix.abi }}/libtgwsproxy.so" "worktree/TMessagesProj/jni/${{ matrix.abi }}/libtgwsproxy.so"
+          else
+            rustup target add ${{ matrix.rust_target }}
+            cargo ndk --manifest-path native/tgwsproxy/Cargo.toml -t ${{ matrix.abi }} -o worktree/TMessagesProj/jni build --release
+            cp "worktree/TMessagesProj/jni/${{ matrix.abi }}/libtgwsproxy.so" "tgws_prebuilt/${{ matrix.abi }}/libtgwsproxy.so"
+          fi
+          ls -lh "worktree/TMessagesProj/jni/${{ matrix.abi }}/libtgwsproxy.so"
 
-      - name: Tune Gradle
+      - name: Cache inuRustBundle (${{ matrix.abi }})
+        uses: actions/cache@55cc8345863c7cc4c66a29aec7e433d2d1c52a9
+        with:
+          path: worktree/TMessagesProj/build/inuRustBundle
+          key: ${{ runner.os }}-inu-rust-bundle-${{ matrix.abi }}-${{ hashFiles('patches/misc/wallet-engine-source-build.patch', 'worktree/TMessagesProj/jni/wallet-engine/Cargo.lock', 'worktree/TMessagesProj/jni/rust-bundle/Cargo.lock', 'worktree/TMessagesProj/jni/prebuild/**') }}
+          restore-keys: |
+            ${{ runner.os }}-inu-rust-bundle-${{ matrix.abi }}-
+
+      - name: Tune Gradle & Kotlin daemons
         run: |
-          echo 'org.gradle.caching=true'                                              >> ~/.gradle/gradle.properties
-          echo 'org.gradle.parallel=true'                                             >> ~/.gradle/gradle.properties
-          echo 'org.gradle.jvmargs=-Xmx8192m -Dfile.encoding=UTF-8 -XX:+UseParallelGC' >> ~/.gradle/gradle.properties
-          echo 'android.native.buildOutput=verbose'                                   >> ~/.gradle/gradle.properties
+          echo 'org.gradle.caching=true'                                                                    >> ~/.gradle/gradle.properties
+          echo 'org.gradle.parallel=true'                                                                   >> ~/.gradle/gradle.properties
+          echo 'org.gradle.workers.max=4'                                                                   >> ~/.gradle/gradle.properties
+          echo 'org.gradle.jvmargs=-Xmx8192m -XX:MaxMetaspaceSize=2G -XX:+UseParallelGC -Dfile.encoding=UTF-8' >> ~/.gradle/gradle.properties
+          echo 'kotlin.daemon.jvmargs=-Xmx3072m -XX:+UseParallelGC'                                         >> ~/.gradle/gradle.properties
+          echo 'kotlin.incremental=true'                                                                    >> ~/.gradle/gradle.properties
+          echo 'android.native.buildOutput=verbose'                                                         >> ~/.gradle/gradle.properties
 
-      - name: Install wallet engine Rust targets
+      - name: Install wallet engine Rust target (${{ matrix.rust_target }})
         working-directory: worktree/TMessagesProj/jni/gram-wallet
-        run: rustup target add aarch64-linux-android armv7-linux-androideabi
+        run: rustup target add ${{ matrix.rust_target }}
 
       - name: Build ${{ matrix.name }}
         working-directory: worktree
         env:
           COMMIT_ID: ${{ github.sha }}
           INU_BUILD: ${{ steps.info.outputs.ver-code }}
-          INU_BUILD_TYPE: release
+          INU_BUILD_TYPE: ${{ (inputs.fast_build == true || inputs.fast_build == 'true') && 'beta' || 'release' }}
           ABI_FILTERS: ${{ matrix.abi }}
+          FAST_BUILD: ${{ inputs.fast_build == true || inputs.fast_build == 'true' }}
           CCACHE_COMPILERCHECK: content
           CCACHE_SLOPPINESS: time_macros,file_macro,include_file_mtime,include_file_ctime,locale,system_headers
           CCACHE_BASEDIR: ${{ github.workspace }}/worktree
         run: |
           ENGINE_PUBLIC_KEY=$(cat ../src/engine/public-key.spki)
-          ./gradlew --no-daemon :TMessagesProj_App:assembleRelease \
+          if [ "$FAST_BUILD" = 'true' ]; then
+            TASK=":TMessagesProj_App:assembleDebug"
+            OUT_APK="TMessagesProj_App/build/outputs/apk/debug/app.apk"
+          else
+            TASK=":TMessagesProj_App:assembleRelease"
+            OUT_APK="TMessagesProj_App/build/outputs/apk/release/app.apk"
+          fi
+          echo "Running $TASK"
+          ./gradlew --no-daemon "$TASK" \
             -Pinu.external.engines=true -Pinu.engine.hostBuild="$COMMIT_ID" \
             -Pinu.engine.publicKey="$ENGINE_PUBLIC_KEY"
-          cargo run --locked --manifest-path ../engine/Cargo.toml -- bridge check-host-apk TMessagesProj_App/build/outputs/apk/release/app.apk
+          if [ "$FAST_BUILD" != 'true' ]; then
+            cargo run --locked --manifest-path ../engine/Cargo.toml -- bridge check-host-apk "$OUT_APK"
+          fi
           mkdir -p "$GITHUB_WORKSPACE/out"
-          cp TMessagesProj_App/build/outputs/apk/release/app.apk "$GITHUB_WORKSPACE/out/telegator-${{ matrix.name }}.apk"
+          cp "$OUT_APK" "$GITHUB_WORKSPACE/out/telegator-${{ matrix.name }}.apk"
 
       - name: Sign APK (supports BKS, PKCS12, JKS; debug fallback if secrets unset)
         env:
@@ -229,8 +279,6 @@ jobs:
 
           if [ -z "$KS_B64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
             echo "::warning::RELEASE_KEYSTORE or KEYSTORE_PASSWORD missing — signing with ephemeral debug key (DO NOT install over release-signed com.telegator.app!)"
-            echo "### ⚠️ Debug-Signed Build" >> "$GITHUB_STEP_SUMMARY"
-            echo "Copy \`RELEASE_KEYSTORE\`, \`KEYSTORE_PASSWORD\`, and \`KEY_ALIAS\` from \`expirt/telegator\` into this repo's Actions secrets to sign with your release keystore." >> "$GITHUB_STEP_SUMMARY"
             keytool -genkeypair -v -keystore "$RUNNER_TEMP/debug.keystore" -storetype PKCS12 \
               -storepass android -keypass android -alias androiddebugkey \
               -keyalg RSA -keysize 2048 -validity 1000 \

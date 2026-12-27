@@ -26,7 +26,7 @@ fn string_to_jstring(env: &mut JNIEnv, s: &str) -> jstring {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_exteragram_messenger_proxy_TgWsProxyBridge_nativeStartProxy(
+pub extern "system" fn Java_desu_inugram_proxy_TgWsProxyBridge_nativeStartProxy(
     mut env: JNIEnv,
     _class: JClass,
     host: JString,
@@ -42,7 +42,7 @@ pub extern "system" fn Java_com_exteragram_messenger_proxy_TgWsProxyBridge_nativ
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_exteragram_messenger_proxy_TgWsProxyBridge_nativeStopProxy(
+pub extern "system" fn Java_desu_inugram_proxy_TgWsProxyBridge_nativeStopProxy(
     _env: JNIEnv,
     _class: JClass,
 ) -> jint {
@@ -50,7 +50,7 @@ pub extern "system" fn Java_com_exteragram_messenger_proxy_TgWsProxyBridge_nativ
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_exteragram_messenger_proxy_TgWsProxyBridge_nativeSetPoolSize(
+pub extern "system" fn Java_desu_inugram_proxy_TgWsProxyBridge_nativeSetPoolSize(
     _env: JNIEnv,
     _class: JClass,
     size: jint,
@@ -59,7 +59,7 @@ pub extern "system" fn Java_com_exteragram_messenger_proxy_TgWsProxyBridge_nativ
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_exteragram_messenger_proxy_TgWsProxyBridge_nativeSetBufferSizeKb(
+pub extern "system" fn Java_desu_inugram_proxy_TgWsProxyBridge_nativeSetBufferSizeKb(
     _env: JNIEnv,
     _class: JClass,
     kb: jint,
@@ -68,7 +68,7 @@ pub extern "system" fn Java_com_exteragram_messenger_proxy_TgWsProxyBridge_nativ
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_exteragram_messenger_proxy_TgWsProxyBridge_nativeSetCfProxyCacheDir(
+pub extern "system" fn Java_desu_inugram_proxy_TgWsProxyBridge_nativeSetCfProxyCacheDir(
     mut env: JNIEnv,
     _class: JClass,
     cache_dir: JString,
@@ -78,7 +78,7 @@ pub extern "system" fn Java_com_exteragram_messenger_proxy_TgWsProxyBridge_nativ
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_exteragram_messenger_proxy_TgWsProxyBridge_nativeSetCfProxyConfig(
+pub extern "system" fn Java_desu_inugram_proxy_TgWsProxyBridge_nativeSetCfProxyConfig(
     mut env: JNIEnv,
     _class: JClass,
     enabled: jint,
@@ -90,7 +90,7 @@ pub extern "system" fn Java_com_exteragram_messenger_proxy_TgWsProxyBridge_nativ
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_exteragram_messenger_proxy_TgWsProxyBridge_nativeSetCfWorkerDomains(
+pub extern "system" fn Java_desu_inugram_proxy_TgWsProxyBridge_nativeSetCfWorkerDomains(
     mut env: JNIEnv,
     _class: JClass,
     domains: JString,
@@ -100,7 +100,7 @@ pub extern "system" fn Java_com_exteragram_messenger_proxy_TgWsProxyBridge_nativ
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_exteragram_messenger_proxy_TgWsProxyBridge_nativeSetFakeTlsDomain(
+pub extern "system" fn Java_desu_inugram_proxy_TgWsProxyBridge_nativeSetFakeTlsDomain(
     mut env: JNIEnv,
     _class: JClass,
     domain: JString,
@@ -110,7 +110,7 @@ pub extern "system" fn Java_com_exteragram_messenger_proxy_TgWsProxyBridge_nativ
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_exteragram_messenger_proxy_TgWsProxyBridge_nativeSetDisableSecure(
+pub extern "system" fn Java_desu_inugram_proxy_TgWsProxyBridge_nativeSetDisableSecure(
     _env: JNIEnv,
     _class: JClass,
     enabled: jint,
@@ -119,7 +119,7 @@ pub extern "system" fn Java_com_exteragram_messenger_proxy_TgWsProxyBridge_nativ
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_exteragram_messenger_proxy_TgWsProxyBridge_nativeSetForceTestDc(
+pub extern "system" fn Java_desu_inugram_proxy_TgWsProxyBridge_nativeSetForceTestDc(
     _env: JNIEnv,
     _class: JClass,
     enabled: jint,
@@ -128,7 +128,7 @@ pub extern "system" fn Java_com_exteragram_messenger_proxy_TgWsProxyBridge_nativ
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_exteragram_messenger_proxy_TgWsProxyBridge_nativeSetProxyProtocol(
+pub extern "system" fn Java_desu_inugram_proxy_TgWsProxyBridge_nativeSetProxyProtocol(
     _env: JNIEnv,
     _class: JClass,
     enabled: jint,
@@ -137,7 +137,7 @@ pub extern "system" fn Java_com_exteragram_messenger_proxy_TgWsProxyBridge_nativ
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_exteragram_messenger_proxy_TgWsProxyBridge_nativeSetSecret(
+pub extern "system" fn Java_desu_inugram_proxy_TgWsProxyBridge_nativeSetSecret(
     mut env: JNIEnv,
     _class: JClass,
     secret: JString,
@@ -147,7 +147,7 @@ pub extern "system" fn Java_com_exteragram_messenger_proxy_TgWsProxyBridge_nativ
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_exteragram_messenger_proxy_TgWsProxyBridge_nativeGetSecretWithPrefix(
+pub extern "system" fn Java_desu_inugram_proxy_TgWsProxyBridge_nativeGetSecretWithPrefix(
     mut env: JNIEnv,
     _class: JClass,
 ) -> jstring {
@@ -156,7 +156,7 @@ pub extern "system" fn Java_com_exteragram_messenger_proxy_TgWsProxyBridge_nativ
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_exteragram_messenger_proxy_TgWsProxyBridge_nativeGetStats(
+pub extern "system" fn Java_desu_inugram_proxy_TgWsProxyBridge_nativeGetStats(
     mut env: JNIEnv,
     _class: JClass,
 ) -> jstring {
@@ -165,7 +165,7 @@ pub extern "system" fn Java_com_exteragram_messenger_proxy_TgWsProxyBridge_nativ
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_exteragram_messenger_proxy_TgWsProxyBridge_nativeGetLogs(
+pub extern "system" fn Java_desu_inugram_proxy_TgWsProxyBridge_nativeGetLogs(
     mut env: JNIEnv,
     _class: JClass,
 ) -> jstring {
@@ -174,7 +174,7 @@ pub extern "system" fn Java_com_exteragram_messenger_proxy_TgWsProxyBridge_nativ
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_exteragram_messenger_proxy_TgWsProxyBridge_nativeClearLogs(
+pub extern "system" fn Java_desu_inugram_proxy_TgWsProxyBridge_nativeClearLogs(
     _env: JNIEnv,
     _class: JClass,
 ) {

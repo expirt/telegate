@@ -37,7 +37,7 @@ object ProxyListMenuHelper {
         val tgwsToggle = item.addSubItem(MENU_TGWS_TOGGLE, R.drawable.msg_psa, "TG WS Proxy")
         tgwsToggle.setOnClickListener {
             item.closeSubMenu()
-            com.exteragram.messenger.proxy.TgWsProxyHelper.toggle(fragment.context ?: return@setOnClickListener) { running, info ->
+            desu.inugram.proxy.TgWsProxyHelper.toggle(fragment.context ?: return@setOnClickListener) { running, info ->
                 val msg = when {
                     running && info != null -> "TG WS Proxy running ($info)"
                     info != null -> "TG WS Proxy error: $info"
@@ -50,7 +50,7 @@ object ProxyListMenuHelper {
         val tgwsSettings = item.addSubItem(MENU_TGWS_SETTINGS, R.drawable.msg_settings, "TG WS Proxy Settings")
         tgwsSettings.setOnClickListener {
             item.closeSubMenu()
-            fragment.presentFragment(com.exteragram.messenger.proxy.TgWsProxySettingsActivity())
+            fragment.presentFragment(desu.inugram.proxy.TgWsProxySettingsActivity())
         }
         add(item, R.drawable.msg_retry, R.string.InuPingAllProxies) { checkAll(redraw) }
         add(item, R.drawable.msg_addbot, R.string.InuProxyImportFromClipboard) { importFromClipboard(fragment) }

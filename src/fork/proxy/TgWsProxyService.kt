@@ -1,4 +1,4 @@
-package com.exteragram.messenger.proxy
+package desu.inugram.proxy
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -460,9 +460,9 @@ class TgWsProxyService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
-        const val ACTION_START = "com.exteragram.messenger.proxy.tgws.START"
-        const val ACTION_STOP = "com.exteragram.messenger.proxy.tgws.STOP"
-        const val ACTION_RESTART = "com.exteragram.messenger.proxy.tgws.RESTART"
+        const val ACTION_START = "desu.inugram.proxy.tgws.START"
+        const val ACTION_STOP = "desu.inugram.proxy.tgws.STOP"
+        const val ACTION_RESTART = "desu.inugram.proxy.tgws.RESTART"
         const val EXTRA_OPEN_PROXY = "open_proxy"
 
         const val CHANNEL_ID = "tgwsproxy_channel"
