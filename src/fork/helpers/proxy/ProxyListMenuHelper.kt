@@ -5,6 +5,9 @@ import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
 import android.net.Uri
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.widget.TextView
 import desu.inugram.InuConfig
 import desu.inugram.helpers.LocaleHelper
@@ -34,14 +37,15 @@ object ProxyListMenuHelper {
         item.contentDescription = LocaleController.getString(R.string.AccDescrMoreOptions)
 
         add(item, R.drawable.msg_list, R.string.SortBy) { chooseSort(fragment, redraw) }
-        val tgwsToggle = item.addSubItem(MENU_TGWS_TOGGLE, R.drawable.msg_psa, "TG WS Proxy")
+        val tgwsToggle = item.addSubItem(MENU_TGWS_TOGGLE, R.drawable.outline_shield_check, formatTgWsMenuLabel())
         tgwsToggle.setOnClickListener {
             item.closeSubMenu()
             desu.inugram.proxy.TgWsProxyHelper.toggle(fragment.context ?: return@setOnClickListener) { running, info ->
+                tgwsToggle.setText(formatTgWsMenuLabel())
                 val msg = when {
-                    running && info != null -> "TG WS Proxy running ($info)"
-                    info != null -> "TG WS Proxy error: $info"
-                    else -> "TG WS Proxy stopped"
+                    running && info != null -> "✓ TG WS Proxy running ($info)"
+                    info != null -> "✕ TG WS Proxy error: $info"
+                    else -> "✕ TG WS Proxy stopped"
                 }
                 BulletinFactory.of(fragment).createSimpleBulletin(if (running) R.raw.contact_check else R.raw.info, msg).show()
                 redraw.run()
@@ -63,6 +67,7 @@ object ProxyListMenuHelper {
 
         item.setSubMenuDelegate(object : ActionBarMenuItem.ActionBarSubMenuItemDelegate {
             override fun onShowSubMenu() {
+                tgwsToggle.setText(formatTgWsMenuLabel())
                 val any = SharedConfig.proxyList.isNotEmpty()
                 setEnabled(copy, any)
                 setEnabled(share, any)
@@ -71,6 +76,15 @@ object ProxyListMenuHelper {
 
             override fun onHideSubMenu() {}
         })
+    }
+
+    private fun formatTgWsMenuLabel(): CharSequence {
+        val running = desu.inugram.proxy.TgWsProxyBridge.getState() == desu.inugram.proxy.TgWsProxyBridge.State.RUNNING
+        val symbol = if (running) "✓" else "✕"
+        val color = Theme.getColor(if (running) Theme.key_switchTrackChecked else Theme.key_text_RedRegular)
+        val sb = SpannableStringBuilder("TG WS Proxy  $symbol")
+        sb.setSpan(ForegroundColorSpan(color), sb.length - symbol.length, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        return sb
     }
 
     private fun add(item: ActionBarMenuItem, icon: Int, text: Int, action: () -> Unit): ActionBarMenuSubItem {

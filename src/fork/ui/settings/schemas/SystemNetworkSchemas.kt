@@ -27,7 +27,7 @@ internal object SystemNetworkSchemas {
     val PROXY = schema("proxy", R.string.ProxySettings, R.drawable.proxy_on_solar, R.string.InuRootSystem) {
         section(0, R.string.InuProxyListMenuInfo) {
             button(
-                "tgws-proxy", R.string.TelegatorTgWsProxy, R.drawable.msg_psa,
+                "tgws-proxy", R.string.TelegatorTgWsProxy, R.drawable.outline_shield_check,
                 click = { page, _ -> page.presentFragment(desu.inugram.proxy.TgWsProxySettingsActivity()) },
             )
             toggle(InuConfig.PROXY_LIST_MENU, R.string.InuProxyListMenu)

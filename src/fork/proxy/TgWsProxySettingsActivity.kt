@@ -3,6 +3,9 @@ package desu.inugram.proxy
 import android.content.Context
 import android.graphics.Typeface
 import android.text.InputType
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
@@ -229,9 +232,9 @@ class TgWsProxySettingsActivity : BaseFragment() {
                 AndroidUtilities.runOnUIThread {
                     if (res.ok) {
                         TgWsProxyHelper.applyProxyToTelegram(appCtx, config.bindIp, res.boundPort, res.secretWithPrefix)
-                        BulletinFactory.of(this).createSimpleBulletin(R.raw.contact_check, "TG WS Proxy started on port ${res.boundPort}").show()
+                        BulletinFactory.of(this).createSimpleBulletin(R.raw.contact_check, "✓ TG WS Proxy started on port ${res.boundPort}").show()
                     } else {
-                        BulletinFactory.of(this).createErrorBulletin(res.error ?: "Failed to start TG WS Proxy").show()
+                        BulletinFactory.of(this).createErrorBulletin(res.error ?: "✕ Failed to start TG WS Proxy").show()
                     }
                     adapter.notifyDataSetChanged()
                 }
@@ -242,6 +245,7 @@ class TgWsProxySettingsActivity : BaseFragment() {
                     TgWsProxyHelper.purgeInjectedProxy(appCtx, config.bindIp, TgWsProxyBridge.getBoundPort())
                     ConnectionsManager.setProxySettings(false, null)
                     NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.proxySettingsChanged)
+                    BulletinFactory.of(this).createSimpleBulletin(R.raw.info, "✕ TG WS Proxy stopped").show()
                     adapter.notifyDataSetChanged()
                 }
             }
@@ -344,14 +348,17 @@ class TgWsProxySettingsActivity : BaseFragment() {
             .show()
     }
 
-    private fun statusText(): String {
+    private fun statusText(): CharSequence {
         val state = TgWsProxyBridge.getState()
-        return when (state) {
-            TgWsProxyBridge.State.RUNNING -> "Running (${config.bindIp}:${TgWsProxyBridge.getBoundPort()})"
-            TgWsProxyBridge.State.STOPPING -> "Stopping..."
-            TgWsProxyBridge.State.STARTING -> "Starting..."
-            else -> "Stopped"
+        val (symbol, label, colorKey) = when (state) {
+            TgWsProxyBridge.State.RUNNING -> Triple("✓", "Running (${config.bindIp}:${TgWsProxyBridge.getBoundPort()})", Theme.key_switchTrackChecked)
+            TgWsProxyBridge.State.STOPPING -> Triple("…", "Stopping...", Theme.key_windowBackgroundWhiteGrayText)
+            TgWsProxyBridge.State.STARTING -> Triple("…", "Starting...", Theme.key_windowBackgroundWhiteValueText)
+            else -> Triple("✕", "Stopped", Theme.key_text_RedRegular)
         }
+        val sb = SpannableStringBuilder("$symbol $label")
+        sb.setSpan(ForegroundColorSpan(Theme.getColor(colorKey, resourceProvider)), 0, symbol.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        return sb
     }
 
     private inner class ListAdapter(private val context: Context) : RecyclerListView.SelectionAdapter() {
