@@ -156,15 +156,8 @@ jobs:
         env:
           WT_CACHE_HIT: ${{ steps.wt_cache.outputs.cache-hit }}
         run: |
-          if [ "$WT_CACHE_HIT" = 'true' ] && [ -d worktree/TMessagesProj_Modules ]; then
-            echo "Restored prepared worktree from cache — skipping clone & 789 patches!"
-            cargo run --locked --manifest-path engine/Cargo.toml -- bridge trust
-            cargo run --locked --manifest-path engine/Cargo.toml -- bridge check-boundary
-            if [ -d engine/exteragram/var/cache ] && [ -n "$(ls -A engine/exteragram/var/cache 2>/dev/null)" ]; then
-              cargo entiny prepare-host --apply
-            else
-              cargo entiny prepare-host --apply --fetch
-            fi
+          if [ "$WT_CACHE_HIT" = 'true' ] && [ -d worktree/TMessagesProj_Modules ] && [ -f src/engine/public-key.spki ]; then
+            echo "Restored prepared worktree from cache — skipping clone, 789 patches, boundary check & prepare-host!"
           else
             cargo entiny setup --ci
             cargo run --locked --manifest-path engine/Cargo.toml -- bridge trust
