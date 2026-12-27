@@ -25,10 +25,9 @@ index 98faf72866..9bbd834f1f 100644
              android:name=".NotificationRepeat"
              android:exported="false"
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/ApplicationLoader.java b/TMessagesProj/src/main/java/org/telegram/messenger/ApplicationLoader.java
-index 9f33f5f60d..0fb5972898 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/ApplicationLoader.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/ApplicationLoader.java
-@@ -433,14 +433,24 @@ public class ApplicationLoader extends Application {
+@@ -433,13 +433,25 @@ public class ApplicationLoader extends Application {
          } else {
              enabled = MessagesController.getMainSettings(UserConfig.selectedAccount).getBoolean("keepAliveService", false);
          }
@@ -38,12 +37,15 @@ index 9f33f5f60d..0fb5972898 100644
 -                applicationContext.startService(new Intent(applicationContext, NotificationsService.class));
 +                if (Build.VERSION.SDK_INT >= 26 && desu.inugram.helpers.NotificationsHelper.keepAliveForeground()) {
 +                    NotificationsService.inu_onForegroundStartRequested();
-+                    applicationContext.startForegroundService(new Intent(applicationContext, NotificationsService.class));
++                    Intent inuIntent = new Intent(applicationContext, NotificationsService.class);
++                    inuIntent.putExtra(NotificationsService.EXTRA_FOREGROUND, true);
++                    applicationContext.startForegroundService(inuIntent);
 +                } else {
 +                    applicationContext.startService(new Intent(applicationContext, NotificationsService.class));
 +                }
              } catch (Throwable ignore) {
- 
+-
++                NotificationsService.inu_clearForegroundStartPending();
              }
          } else {
 -            applicationContext.stopService(new Intent(applicationContext, NotificationsService.class));
@@ -54,12 +56,10 @@ index 9f33f5f60d..0fb5972898 100644
 +            }
          }
      }
- 
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/NotificationsService.java b/TMessagesProj/src/main/java/org/telegram/messenger/NotificationsService.java
-index a32cd26b40..9434df60bd 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/NotificationsService.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/NotificationsService.java
-@@ -8,21 +8,50 @@
+@@ -8,21 +8,58 @@
  
  package org.telegram.messenger;
  
@@ -70,13 +70,15 @@ index a32cd26b40..9434df60bd 100644
 +import android.content.Context;
  import android.content.Intent;
  import android.content.SharedPreferences;
++import android.content.pm.ServiceInfo;
 +import android.os.Build;
  import android.os.IBinder;
  
 +import androidx.core.app.NotificationCompat;
 +
  public class NotificationsService extends Service {
- 
++
++    public static final String EXTRA_FOREGROUND = "inu_foreground";
 +    private static final int inu_notificationId = 9999;
 +    private static final String inu_channelId = "push_service_channel";
 +
@@ -89,6 +91,11 @@ index a32cd26b40..9434df60bd 100644
 +        inu_foregroundStartPending = true;
 +    }
 +
++    public static void inu_clearForegroundStartPending() {
++        inu_foregroundStartPending = false;
++        inu_stopWhenForeground = false;
++    }
++
 +    public static boolean inu_isForegroundStartPending() {
 +        return inu_foregroundStartPending;
 +    }
@@ -96,64 +103,118 @@ index a32cd26b40..9434df60bd 100644
 +    public static void inu_requestStopWhenForeground() {
 +        inu_stopWhenForeground = true;
 +    }
-+
+ 
      @Override
      public void onCreate() {
          super.onCreate();
-+        inu_moveToForeground();
++        inu_moveToForeground(inu_foregroundStartPending);
          ApplicationLoader.postInitApplication();
      }
  
      @Override
      public int onStartCommand(Intent intent, int flags, int startId) {
-+        inu_moveToForeground();
++        boolean forceFg = intent != null && intent.getBooleanExtra(EXTRA_FOREGROUND, false);
++        inu_moveToForeground(forceFg);
          return START_STICKY;
      }
  
-@@ -33,6 +62,8 @@ public class NotificationsService extends Service {
+@@ -33,6 +70,7 @@
  
      public void onDestroy() {
          super.onDestroy();
-+        inu_foregroundStartPending = false;
-+        inu_stopWhenForeground = false;
++        inu_clearForegroundStartPending();
          SharedPreferences preferences = MessagesController.getGlobalNotificationsSettings();
          if (preferences.getBoolean("pushService", true)) {
              Intent intent = new Intent("org.telegram.start");
-@@ -40,4 +71,39 @@ public class NotificationsService extends Service {
+@@ -40,4 +78,93 @@
              sendBroadcast(intent);
          }
      }
 +
-+    private void inu_moveToForeground() {
-+        if (!desu.inugram.helpers.NotificationsHelper.keepAliveForeground()) {
++    private void inu_moveToForeground(boolean forceForeground) {
++        boolean keepAlive = false;
++        try {
++            keepAlive = desu.inugram.helpers.NotificationsHelper.keepAliveForeground();
++        } catch (Throwable e) {
++            FileLog.e(e);
++        }
++        if (!forceForeground && !inu_foregroundStartPending && !keepAlive) {
 +            inu_foregroundStartPending = false;
 +            return;
 +        }
 +        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
++            Notification notification = inu_getNotification();
 +            try {
-+                startForeground(inu_notificationId, inu_getNotification());
-+            } catch (Throwable ignore) {
-+
++                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
++                    startForeground(inu_notificationId, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
++                } else {
++                    startForeground(inu_notificationId, notification);
++                }
++            } catch (Throwable e) {
++                FileLog.e(e);
++                try {
++                    startForeground(inu_notificationId, notification);
++                } catch (Throwable e2) {
++                    FileLog.e(e2);
++                }
 +            }
 +        }
 +        inu_foregroundStartPending = false;
-+        if (inu_stopWhenForeground) {
++        if (inu_stopWhenForeground || !keepAlive) {
++            inu_stopWhenForeground = false;
++            try {
++                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
++                    stopForeground(STOP_FOREGROUND_REMOVE);
++                } else {
++                    stopForeground(true);
++                }
++            } catch (Throwable ignore) {
++            }
 +            stopSelf();
 +        }
 +    }
 +
 +    private Notification inu_getNotification() {
 +        if (inu_notification == null) {
-+            NotificationManager notificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
++            String title = "Telegator";
++            String text = "Keeping connection alive";
++            int smallIcon = R.drawable.notification;
++            try {
++                String t = LocaleController.getString(R.string.NotificationsService);
++                if (t != null && !t.isEmpty()) {
++                    title = t;
++                }
++                String s = LocaleController.getString(R.string.NotificationsServiceInfo);
++                if (s != null && !s.isEmpty()) {
++                    text = s;
++                }
++            } catch (Throwable e) {
++                FileLog.e(e);
++            }
++            try {
++                int icon = desu.inugram.helpers.NotificationsHelper.smallIconRes();
++                if (icon != 0) {
++                    smallIcon = icon;
++                }
++            } catch (Throwable e) {
++                FileLog.e(e);
++            }
 +            if (Build.VERSION.SDK_INT >= 26) {
-+                notificationManager.createNotificationChannel(new NotificationChannel(inu_channelId, LocaleController.getString(R.string.NotificationsService), NotificationManager.IMPORTANCE_LOW));
++                try {
++                    NotificationManager notificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
++                    if (notificationManager != null) {
++                        notificationManager.createNotificationChannel(new NotificationChannel(inu_channelId, title, NotificationManager.IMPORTANCE_LOW));
++                    }
++                } catch (Throwable e) {
++                    FileLog.e(e);
++                }
 +            }
 +            inu_notification = new NotificationCompat.Builder(this, inu_channelId)
 +                    .setShowWhen(false)
 +                    .setOngoing(true)
-+                    .setSmallIcon(desu.inugram.helpers.NotificationsHelper.smallIconRes())
-+                    .setContentTitle(LocaleController.getString(R.string.NotificationsService))
-+                    .setContentText(LocaleController.getString(R.string.NotificationsServiceInfo))
++                    .setSmallIcon(smallIcon)
++                    .setContentTitle(title)
++                    .setContentText(text)
 +                    .build();
 +        }
 +        return inu_notification;

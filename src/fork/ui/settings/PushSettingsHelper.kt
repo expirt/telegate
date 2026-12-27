@@ -47,7 +47,11 @@ object PushSettingsHelper {
 
     fun restartPushService() {
         val app = ApplicationLoader.applicationContext
-        app.stopService(android.content.Intent(app, org.telegram.messenger.NotificationsService::class.java))
+        if (org.telegram.messenger.NotificationsService.inu_isForegroundStartPending()) {
+            org.telegram.messenger.NotificationsService.inu_requestStopWhenForeground()
+        } else {
+            app.stopService(android.content.Intent(app, org.telegram.messenger.NotificationsService::class.java))
+        }
         ApplicationLoader.startPushService()
     }
 
