@@ -192,8 +192,10 @@ jobs:
             printf '%s' "$GOOGLE_SERVICES_JSON" > worktree/TMessagesProj/google-services.json
             printf '%s' "$GOOGLE_SERVICES_JSON" > worktree/TMessagesProj_App/google-services.json
           else
-            cp assets/google-services.json worktree/TMessagesProj/google-services.json
-            cp assets/google-services.json worktree/TMessagesProj_App/google-services.json
+            echo "::warning::GOOGLE_SERVICES_JSON secret not set — writing harmless placeholder config (FCM disabled until secret is added)"
+            PLACEHOLDER='{"project_info":{"project_number":"0","project_id":"telegator-placeholder"},"client":[{"client_info":{"mobilesdk_app_id":"1:0:android:0000000000000000","android_client_info":{"package_name":"com.telegator.app"}},"api_key":[{"current_key":"placeholder-unset"}],"services":{"appinvite_service":{}}}],"configuration_version":"1"}'
+            printf '%s' "$PLACEHOLDER" > worktree/TMessagesProj/google-services.json
+            printf '%s' "$PLACEHOLDER" > worktree/TMessagesProj_App/google-services.json
           fi
 
       - name: Compute build info
