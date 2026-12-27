@@ -552,6 +552,9 @@
     <string name="TelegatorTgWsProxy">TG WS Proxy</string>
     <string name="TelegatorMenuElements">Menu elements</string>
     <string name="TelegatorMenuElementsReorder">Reorder &amp; dividers</string>
+    <string name="TelegatorVerifySection">Verify functionality</string>
+    <string name="TelegatorVerifyRun">Verify functionality</string>
+    <string name="TelegatorVerifyDesc">Runs checks on enabled Telegator features and saves a .txt report to Downloads. Disabled features are skipped.</string>
     <string name="InuSlopBlockedAvatars">Blocked avatars</string>
     <string name="InuCodeBlock">Code block</string>
     <string name="InuCodeLanguage">Code language</string>

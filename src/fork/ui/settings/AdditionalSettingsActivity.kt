@@ -81,6 +81,16 @@ class AdditionalSettingsActivity : SettingsPageActivity(), NotificationCenter.No
         }
         items.add(UItem.asButton(BUTTON_CHECK_UPDATES, LocaleController.getString(R.string.InuUpdateCheckNow)))
         items.add(UItem.asShadow(updateInfoLabel()))
+
+        items.add(UItem.asHeader(LocaleController.getString(R.string.TelegatorVerifySection)))
+        items.add(
+            UItem.asButton(
+                BUTTON_VERIFY_FUNCTIONALITY,
+                R.drawable.msg_info,
+                LocaleController.getString(R.string.TelegatorVerifyRun),
+            )
+        )
+        items.add(UItem.asShadow(LocaleController.getString(R.string.TelegatorVerifyDesc)))
     }
 
     override fun createView(context: Context): View {
@@ -182,6 +192,7 @@ class AdditionalSettingsActivity : SettingsPageActivity(), NotificationCenter.No
             }
 
             BUTTON_CHECK_UPDATES -> checkUpdates()
+            BUTTON_VERIFY_FUNCTIONALITY -> desu.inugram.helpers.telegator.FunctionalityVerifier.run(this)
             BUTTON_DONATE -> SupporterSheet.show(this)
 
             BUTTON_CHANNEL_LINK -> Browser.openUrl(context ?: return, "https://t.me/entinyGram")
@@ -255,6 +266,7 @@ class AdditionalSettingsActivity : SettingsPageActivity(), NotificationCenter.No
         private val BUTTON_DONATE = InuUtils.generateId()
         private val BUTTON_CHANNEL_LINK = InuUtils.generateId()
         private val BUTTON_GITHUB = InuUtils.generateId()
+        private val BUTTON_VERIFY_FUNCTIONALITY = InuUtils.generateId()
 
         @JvmField
         val PAGE = SearchRegistry.Page(
@@ -272,6 +284,7 @@ class AdditionalSettingsActivity : SettingsPageActivity(), NotificationCenter.No
                 SearchRegistry.Entry("auto-update-check", R.string.InuAutoUpdateCheck, TOGGLE_AUTO_UPDATE_CHECK),
                 SearchRegistry.Entry("updates-include-beta", R.string.InuUpdatesIncludeBeta, TOGGLE_UPDATES_INCLUDE_BETA,
                     visible = { InuConfig.UPDATES_ENABLED.value }),
+                SearchRegistry.Entry("verify-functionality", R.string.TelegatorVerifyRun, BUTTON_VERIFY_FUNCTIONALITY),
             ),
         )
     }

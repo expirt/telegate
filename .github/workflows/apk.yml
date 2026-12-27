@@ -138,7 +138,6 @@ jobs:
             /exteragram/overlay/res/drawable/inu_engine_*.xml
             /exteragram/overlay/engine/java/de/robv/android/xposed/
             /exteragram/overlay/src/fork/helpers/plugins/PythonEngineBridge.kt
-            /exteragram/overlay/src/fork/helpers/plugins/PythonProvider.kt
             /exteragram/overlay/src/fork/ui/settings/PythonGrantRow.kt
 
       - name: Restore prepared worktree cache
@@ -163,7 +162,6 @@ jobs:
             cp engine/exteragram/overlay/src/fork/helpers/plugins/PythonEngineBridge.kt src/fork/helpers/plugins/PythonEngineBridge.kt
             printf '\n\n' >> src/fork/helpers/plugins/PythonEngineBridge.kt
             cat engine/bridge/ExternalPythonHost.kt.in >> src/fork/helpers/plugins/PythonEngineBridge.kt
-            cp engine/exteragram/overlay/src/fork/helpers/plugins/PythonProvider.kt src/fork/helpers/plugins/PythonProvider.kt
             cp engine/exteragram/overlay/src/fork/ui/settings/PythonGrantRow.kt src/fork/ui/settings/PythonGrantRow.kt
           else
             cargo entiny setup --ci
