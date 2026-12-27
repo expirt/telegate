@@ -24,6 +24,8 @@ import org.telegram.utils.proxy.ProxySettings
 
 object ProxyListMenuHelper {
     private const val MENU_MORE = 100
+    private const val MENU_TGWS_TOGGLE = 101
+    private const val MENU_TGWS_SETTINGS = 102
 
     @JvmStatic
     fun attach(fragment: BaseFragment, actionBar: SimpleActionBar?, redraw: Runnable) {
@@ -32,6 +34,24 @@ object ProxyListMenuHelper {
         item.contentDescription = LocaleController.getString(R.string.AccDescrMoreOptions)
 
         add(item, R.drawable.msg_list, R.string.SortBy) { chooseSort(fragment, redraw) }
+        val tgwsToggle = item.addSubItem(MENU_TGWS_TOGGLE, R.drawable.msg_psa, "TG WS Proxy")
+        tgwsToggle.setOnClickListener {
+            item.closeSubMenu()
+            com.exteragram.messenger.proxy.TgWsProxyHelper.toggle(fragment.context ?: return@setOnClickListener) { running, info ->
+                val msg = when {
+                    running && info != null -> "TG WS Proxy running ($info)"
+                    info != null -> "TG WS Proxy error: $info"
+                    else -> "TG WS Proxy stopped"
+                }
+                BulletinFactory.of(fragment).createSimpleBulletin(if (running) R.raw.contact_check else R.raw.info, msg).show()
+                redraw.run()
+            }
+        }
+        val tgwsSettings = item.addSubItem(MENU_TGWS_SETTINGS, R.drawable.msg_settings, "TG WS Proxy Settings")
+        tgwsSettings.setOnClickListener {
+            item.closeSubMenu()
+            fragment.presentFragment(com.exteragram.messenger.proxy.TgWsProxySettingsActivity())
+        }
         add(item, R.drawable.msg_retry, R.string.InuPingAllProxies) { checkAll(redraw) }
         add(item, R.drawable.msg_addbot, R.string.InuProxyImportFromClipboard) { importFromClipboard(fragment) }
         val copy = add(item, R.drawable.msg_copy, R.string.InuCopyAllProxies) { copyAll(fragment) }

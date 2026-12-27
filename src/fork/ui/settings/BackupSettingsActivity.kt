@@ -230,6 +230,20 @@ class BackupSettingsActivity : SettingsPageActivity(), NotificationCenter.Notifi
         )
         items.add(
             UItem.asButton(
+                BUTTON_AYU_EXPORT,
+                R.drawable.msg_shareout,
+                "Export AyuGram Backup (.zip)"
+            )
+        )
+        items.add(
+            UItem.asButton(
+                BUTTON_AYU_IMPORT,
+                R.drawable.msg_download,
+                "Import AyuGram / Telegator Backup"
+            )
+        )
+        items.add(
+            UItem.asButton(
                 BUTTON_RESET,
                 R.drawable.msg_reset_solar,
                 LocaleController.getString(R.string.InuBackupReset)
@@ -242,6 +256,8 @@ class BackupSettingsActivity : SettingsPageActivity(), NotificationCenter.Notifi
         when (item.id) {
             BUTTON_EXPORT -> BackupFiles.export(this)
             BUTTON_IMPORT -> BackupFiles.pick(this)
+            BUTTON_AYU_EXPORT -> desu.inugram.helpers.archive.AyuBackupHelper.exportBackup(this)
+            BUTTON_AYU_IMPORT -> desu.inugram.helpers.archive.AyuBackupHelper.pickImport(this)
             BUTTON_RESET -> confirmReset()
             BUTTON_SYNC_NOW -> onSyncClick()
             BUTTON_RESTORE -> if (syncAccount >= 0 && !loading) onRestoreClick()
@@ -395,6 +411,7 @@ class BackupSettingsActivity : SettingsPageActivity(), NotificationCenter.Notifi
     }
 
     override fun onActivityResultFragment(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (desu.inugram.helpers.archive.AyuBackupHelper.onActivityResult(this, requestCode, resultCode, data)) return
         BackupFiles.onResult(this, requestCode, resultCode, data)
     }
 
@@ -420,6 +437,8 @@ class BackupSettingsActivity : SettingsPageActivity(), NotificationCenter.Notifi
         private val BUTTON_DELETE = InuUtils.generateId()
         private val BUTTON_EXPORT = InuUtils.generateId()
         private val BUTTON_IMPORT = InuUtils.generateId()
+        private val BUTTON_AYU_EXPORT = InuUtils.generateId()
+        private val BUTTON_AYU_IMPORT = InuUtils.generateId()
         private val BUTTON_RESET = InuUtils.generateId()
 
         @JvmField

@@ -1,0 +1,138 @@
+diff --git a/TMessagesProj/src/main/AndroidManifest.xml b/TMessagesProj/src/main/AndroidManifest.xml
+index a98e347..958853d 100644
+--- a/TMessagesProj/src/main/AndroidManifest.xml
++++ b/TMessagesProj/src/main/AndroidManifest.xml
+@@ -1627,6 +1627,15 @@
+             </intent-filter>
+         </service>
+ 
++        <service
++            android:name="com.exteragram.messenger.proxy.TgWsProxyService"
++            android:exported="false"
++            android:foregroundServiceType="specialUse">
++            <property
++                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
++                android:value="proxy" />
++        </service>
++
+     </application>
+ 
+ </manifest>
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/ContactsController.java b/TMessagesProj/src/main/java/org/telegram/messenger/ContactsController.java
+index cd9434f..115630b 100644
+--- a/TMessagesProj/src/main/java/org/telegram/messenger/ContactsController.java
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/ContactsController.java
+@@ -395,7 +395,7 @@ public class ContactsController extends BaseController {
+                 return;
+             }
+             try {
+-                Account[] accounts = am.getAccountsByType("ua.entaytion.entinygram");
++                Account[] accounts = am.getAccountsByType("com.telegator.app");
+                 for (int a = 0; a < accounts.length; a++) {
+                     Account acc = accounts[a];
+                     boolean found = false;
+@@ -427,7 +427,7 @@ public class ContactsController extends BaseController {
+                 readContacts();
+                 if (systemAccount == null && !desu.inugram.helpers.security.SystemAccountHelper.isHidden(currentAccount)) {
+                     try {
+-                        systemAccount = new Account("" + getUserConfig().getClientUserId(), "ua.entaytion.entinygram");
++                        systemAccount = new Account("" + getUserConfig().getClientUserId(), "com.telegator.app");
+                         am.addAccountExplicitly(systemAccount, "", null);
+                     } catch (Exception ignore) {
+ 
+@@ -441,7 +441,7 @@ public class ContactsController extends BaseController {
+         try {
+             systemAccount = null;
+             AccountManager am = AccountManager.get(ApplicationLoader.applicationContext);
+-            Account[] accounts = am.getAccountsByType("ua.entaytion.entinygram");
++            Account[] accounts = am.getAccountsByType("com.telegator.app");
+             for (int a = 0; a < accounts.length; a++) {
+                 Account acc = accounts[a];
+                 boolean found = false;
+@@ -517,7 +517,7 @@ public class ContactsController extends BaseController {
+                 AndroidUtilities.runOnUIThread(() -> {
+                     AccountManager am = AccountManager.get(ApplicationLoader.applicationContext);
+                     try {
+-                        Account[] accounts = am.getAccountsByType("ua.entaytion.entinygram");
++                        Account[] accounts = am.getAccountsByType("com.telegator.app");
+                         systemAccount = null;
+                         for (int a = 0; a < accounts.length; a++) {
+                             Account acc = accounts[a];
+@@ -535,7 +535,7 @@ public class ContactsController extends BaseController {
+ 
+                     }
+                     try {
+-                        systemAccount = new Account("" + getUserConfig().getClientUserId(), "ua.entaytion.entinygram");
++                        systemAccount = new Account("" + getUserConfig().getClientUserId(), "com.telegator.app");
+                         if (desu.inugram.helpers.security.SystemAccountHelper.isHidden(currentAccount)) systemAccount = null; else am.addAccountExplicitly(systemAccount, "", null);
+                     } catch (Exception ignore) {
+ 
+diff --git a/TMessagesProj/src/main/res/xml/auth.xml b/TMessagesProj/src/main/res/xml/auth.xml
+index f142a7c..98d1f62 100644
+--- a/TMessagesProj/src/main/res/xml/auth.xml
++++ b/TMessagesProj/src/main/res/xml/auth.xml
+@@ -1,7 +1,7 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ 
+ <account-authenticator xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:accountType="ua.entaytion.entinygram"
++    android:accountType="com.telegator.app"
+     android:icon="@mipmap/ic_launcher"
+     android:smallIcon="@mipmap/ic_launcher"
+     android:label="@string/AppName"
+diff --git a/TMessagesProj/src/main/res/values/strings.xml b/TMessagesProj/src/main/res/values/strings.xml
+index c8e508b..45c29f4 100644
+--- a/TMessagesProj/src/main/res/values/strings.xml
++++ b/TMessagesProj/src/main/res/values/strings.xml
+@@ -1,7 +1,7 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="AppName">entinyGram</string>
+-    <string name="AppNameBeta">entinyGram Beta</string>
++    <string name="AppName">Telegator</string>
++    <string name="AppNameBeta">Telegator Beta</string>
+     <string name="LanguageName">English</string>
+     <string name="English">English</string>
+     <string name="LanguageNameInEnglish">English</string>
+@@ -2775,8 +2775,8 @@
+     <string name="AuthAnotherClientUrl">This code can be used to allow someone to log in to your Telegram account.\n\nTo confirm Telegram login, please go to Settings &gt; Devices &gt; Scan QR and scan the code.</string>
+     <string name="QRCodePermissionNoCameraWithHint">**Telegram** needs camera access so that you can scan QR codes. Tap Settings -> Permissions, and turn **Camera** on.</string>
+     <string name="SetProfilePhoto">Set Profile Photo</string>
+-    <string name="AppUpdate">Update entinyGram</string>
+-    <string name="AppUpdateBeta">Update entinyGram Beta</string>
++    <string name="AppUpdate">Update Telegator</string>
++    <string name="AppUpdateBeta">Update Telegator Beta</string>
+     <string name="AppUpdateVersionAndSize">Version %1$s • %2$s</string>
+     <string name="AppBetaUpdateVersion">Version %1$s (%2$s)</string>
+     <string name="AppUpdateDownloading">Downloading %1$d%%...</string>
+@@ -4223,7 +4223,7 @@
+     <string name="ViewMessageStatistic">Message Statistic</string>
+     <string name="ViewMessage">Open Message</string>
+     <!--Intro view-->
+-    <string name="Page1Title">entinyGram</string>
++    <string name="Page1Title">Telegator</string>
+     <string name="Page2Title">Fast</string>
+     <string name="Page3Title">Free</string>
+     <string name="Page4Title">Secure</string>
+diff --git a/TMessagesProj_App/build.gradle b/TMessagesProj_App/build.gradle
+--- a/TMessagesProj_App/build.gradle
++++ b/TMessagesProj_App/build.gradle
+@@ -35,7 +35,7 @@ android {
+     buildToolsVersion '36.0.0'
+     ndkVersion "27.2.12479018"
+ 
+-    defaultConfig.applicationId = "ua.entaytion.entinygram"
++    defaultConfig.applicationId = "com.telegator.app"
+ 
+     sourceSets.main.jniLibs.srcDirs = ['../TMessagesProj/jni/']
+ 
+diff --git a/TMessagesProj/src/main/res/xml/sync_contacts.xml b/TMessagesProj/src/main/res/xml/sync_contacts.xml
+--- a/TMessagesProj/src/main/res/xml/sync_contacts.xml
++++ b/TMessagesProj/src/main/res/xml/sync_contacts.xml
+@@ -1,3 +1,3 @@
+ <sync-adapter xmlns:android="http://schemas.android.com/apk/res/android"
+     android:contentAuthority="com.android.contacts"
+-    android:accountType="ua.entaytion.entinygram"/>
+\ No newline at end of file
++    android:accountType="com.telegator.app"/>
+\ No newline at end of file

@@ -1,0 +1,148 @@
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/chat/layouts/ChatActivityActionsButtonsLayout.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/chat/layouts/ChatActivityActionsButtonsLayout.java
+index 01418ff..6870deb 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Components/chat/layouts/ChatActivityActionsButtonsLayout.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/chat/layouts/ChatActivityActionsButtonsLayout.java
+@@ -41,7 +41,9 @@ public class ChatActivityActionsButtonsLayout extends LinearLayout {
+     private final boolean inu_flat = NonIslandHelper.chatElements();
+ 
+     private final ButtonHolder replyButton = new ButtonHolder();
++    private final ButtonHolder shareButton = new ButtonHolder();
+     private final ButtonHolder forwardButton = new ButtonHolder();
++    private boolean shareButtonVisible = true;
+ 
+     public ChatActivityActionsButtonsLayout(@NonNull Context context,
+                                             Theme.ResourcesProvider resourcesProvider,
+@@ -56,6 +58,12 @@ public class ChatActivityActionsButtonsLayout extends LinearLayout {
+         replyButton.button.setOnClickListener(v -> {});
+         ScaleStateListAnimator.apply(replyButton.button, .065f, 2f);
+ 
++        shareButton.button = ChatActivityBlurredRoundButton.create(
++            context, blurredBackgroundDrawableViewFactory, colorProvider, resourcesProvider
++        );
++        shareButton.button.setOnClickListener(v -> {});
++        ScaleStateListAnimator.apply(shareButton.button, .065f, 2f);
++
+         forwardButton.button = ChatActivityBlurredRoundButton.create(
+             context, blurredBackgroundDrawableViewFactory, colorProvider, resourcesProvider
+         );
+@@ -67,23 +75,25 @@ public class ChatActivityActionsButtonsLayout extends LinearLayout {
+         } else {
+             addTextView(replyButton, LocaleController.getString(R.string.Reply), R.drawable.input_reply, false);
+         }
++        addTextView(shareButton, LocaleController.getString(R.string.ShareFile), R.drawable.msg_shareout, true);
+         addTextView(forwardButton, LocaleController.getString(R.string.Forward), R.drawable.input_forward, true);
+ 
+         setOrientation(HORIZONTAL);
+         setClipChildren(false);
+ 
+         if (inu_flat) {
+-            for (ButtonHolder holder : new ButtonHolder[] {replyButton, forwardButton}) {
++            for (ButtonHolder holder : new ButtonHolder[] {replyButton, shareButton, forwardButton}) {
+                 holder.button.setBlurredBackgroundDrawable(null);
+                 ScaleStateListAnimator.reset(holder.button);
+                 ThemeBind.selectorBackground(holder.button, Theme.createSimpleSelectorRoundRectDrawable(AndroidUtilities.dp(100), 0, Theme.multAlpha(Theme.getColor(Theme.key_glass_defaultIcon, resourcesProvider), .15f)), null, ThemeBind.multAlpha(Theme.key_glass_defaultIcon, .15f), resourcesProvider);
+             }
+-            addView(replyButton.button, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT, 6f, 4f, 0f, 4f));
+-            addView(new Space(context), LayoutHelper.createLinear(0, 0, 1f));
+-            addView(forwardButton.button, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT, 0f, 4f, 6f, 4f));
++            addView(replyButton.button, LayoutHelper.createLinear(0, LayoutHelper.MATCH_PARENT, 1f, 6, 4, 2, 4));
++            addView(shareButton.button, LayoutHelper.createLinear(0, LayoutHelper.MATCH_PARENT, 1f, 2, 4, 2, 4));
++            addView(forwardButton.button, LayoutHelper.createLinear(0, LayoutHelper.MATCH_PARENT, 1f, 2, 4, 6, 4));
+             return;
+         }
+         addView(replyButton.button, LayoutHelper.createLinear(0, 56, 1f, 1, 0, -1, 0));
++        addView(shareButton.button, LayoutHelper.createLinear(0, 56, 1f, -1, 0, -1, 0));
+         addView(forwardButton.button, LayoutHelper.createLinear(0, 56, 1f, -1, 0, 1, 0));
+     }
+ 
+@@ -91,10 +101,18 @@ public class ChatActivityActionsButtonsLayout extends LinearLayout {
+         replyButton.button.setOnClickListener(listener);
+     }
+ 
++    public void setShareButtonOnClickListener(View.OnClickListener listener) {
++        shareButton.button.setOnClickListener(listener);
++    }
++
+     public void setForwardButtonOnClickListener(View.OnClickListener listener) {
+         forwardButton.button.setOnClickListener(listener);
+     }
+ 
++    public View getShareButton() {
++        return shareButton.button;
++    }
++
+     public View getForwardButton() {
+         return forwardButton.button;
+     }
+@@ -104,7 +122,8 @@ public class ChatActivityActionsButtonsLayout extends LinearLayout {
+         forwardButton.setText(text);
+         forwardButton.setGravity(Gravity.CENTER_VERTICAL);
+         forwardButton.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
+-        forwardButton.setPadding(AndroidUtilities.dp(21), 0, AndroidUtilities.dp(21), 0);
++        forwardButton.setSingleLine(true);
++        forwardButton.setPadding(AndroidUtilities.dp(8), 0, AndroidUtilities.dp(8), 0);
+         forwardButton.setCompoundDrawablePadding(AndroidUtilities.dp(6));
+         ThemeBind.textColor(forwardButton, Theme.key_glass_defaultText, resourcesProvider);
+         forwardButton.setTypeface(AndroidUtilities.bold());
+@@ -139,9 +158,15 @@ public class ChatActivityActionsButtonsLayout extends LinearLayout {
+ 
+     public void updateColors() {
+         replyButton.button.updateColors();
++        shareButton.button.updateColors();
+         forwardButton.button.updateColors();
+     }
+ 
++    public void setShareButtonEnabled(boolean enabled, boolean animated) {
++        shareButton.enabledAnimator.setValue(enabled, animated);
++        shareButton.button.setEnabled(enabled);
++    }
++
+     @Override
+     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+@@ -158,6 +183,7 @@ public class ChatActivityActionsButtonsLayout extends LinearLayout {
+ 
+     private void checkButtonsPositionsAndVisibility() {
+         checkHolderPositionsAndVisibility(forwardButton);
++        checkHolderPositionsAndVisibility(shareButton);
+         checkHolderPositionsAndVisibility(replyButton);
+     }
+ 
+@@ -170,7 +196,9 @@ public class ChatActivityActionsButtonsLayout extends LinearLayout {
+         }
+         final float offsetY = -dp(54) * (1f - visibility);
+         float offsetX = getMeasuredWidth() / 2f * (1f - AnimatorUtils.DECELERATE_INTERPOLATOR.getInterpolation(visibility));
+-        if (holder == replyButton) {
++        if (holder == shareButton) {
++            offsetX = 0f;
++        } else if (holder == replyButton) {
+             offsetX *= -1;
+         }
+ 
+@@ -189,8 +217,12 @@ public class ChatActivityActionsButtonsLayout extends LinearLayout {
+ 
+         @Override
+         public void onFactorChanged(int id, float factor, float fraction, FactorAnimator callee) {
+-            textView.setAlpha(lerp(0.5f, 1, enabledAnimator.getFloatValue()));
+-            checkHolderPositionsAndVisibility(this);
++            if (textView != null) {
++                textView.setAlpha(lerp(0.5f, 1, enabledAnimator.getFloatValue()));
++            }
++            if (button != null) {
++                checkHolderPositionsAndVisibility(this);
++            }
+         }
+     }
+ }
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
+index 15054d5..dd7fe22 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
+@@ -8363,6 +8363,7 @@ public class ChatActivity extends BaseFragment implements
+ 
+         actionsButtonsLayout = new ChatActivityActionsButtonsLayout(context, resourceProvider, blurredBackgroundButtonsColorProvider, glassBackgroundDrawableFactory);
+         actionsButtonsLayout.setForwardButtonOnClickListener(v -> openForward(false));
++        actionsButtonsLayout.setShareButtonOnClickListener(v -> desu.inugram.helpers.telegator.ShareSelectedHelper.shareSelected(ChatActivity.this, selectedMessagesIds, messagesDict));
+         actionsButtonsLayout.setReplyButtonOnClickListener(v -> {
+             if (desu.inugram.InuConfig.SELECTION_BOTTOM_NO_QUOTE.getValue()) {
+                 desu.inugram.helpers.chat.ChatActionsHelper.forwardSelectionNoQuote(ChatActivity.this);

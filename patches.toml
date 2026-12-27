@@ -4051,3 +4051,33 @@ message = "Send typed comment after forwarded messages when enabled."
 author = "Oleksii Kulinich entaytion@gmail.com"
 date = "2026-12-27T11:42:23+02:00"
 message = "Show a View Discussion button in place of Mute in linked channels."
+
+[patches."build/telegator-branding.patch"]
+author = "Telegator expirt@users.noreply.github.com"
+date = "2026-12-27T14:15:00Z"
+message = "Rebrand package and app name to Telegator and register TgWsProxyService."
+
+[patches."appearance/telegator-online-dot.patch"]
+author = "Telegator expirt@users.noreply.github.com"
+date = "2026-12-27T14:15:01Z"
+message = "Draw a theme-matched online dot and inline contact custom emojis in chat header."
+
+[patches."chat/telegator-contact-custom-emoji.patch"]
+author = "Telegator expirt@users.noreply.github.com"
+date = "2026-12-27T14:15:02Z"
+message = "Support unlimited local inline custom emojis in contact first and last names everywhere."
+
+[patches."notifications/telegator-keep-deleted.patch"]
+author = "Telegator expirt@users.noreply.github.com"
+date = "2026-12-27T14:15:03Z"
+message = "Keep deleted messages in notifications while deleted message saving is enabled."
+
+[patches."chat/telegator-share-bar.patch"]
+author = "Telegator expirt@users.noreply.github.com"
+date = "2026-12-27T14:15:04Z"
+message = "Add an equal-width Share button between NoQuote and Forward in the chat selection bar."
+
+[patches."chat/telegator-no-forward-limit.patch"]
+author = "Telegator expirt@users.noreply.github.com"
+date = "2026-12-27T14:15:05Z"
+message = "Chunk forwarded message batches larger than 100 items to bypass the server cap."

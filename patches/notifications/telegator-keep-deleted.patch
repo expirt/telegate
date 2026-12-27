@@ -1,0 +1,14 @@
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/NotificationsController.java b/TMessagesProj/src/main/java/org/telegram/messenger/NotificationsController.java
+index 5661f7b..05d7a95 100644
+--- a/TMessagesProj/src/main/java/org/telegram/messenger/NotificationsController.java
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/NotificationsController.java
+@@ -662,6 +662,9 @@ public class NotificationsController extends BaseController implements Notificat
+     }
+ 
+     public void removeDeletedMessagesFromNotifications(LongSparseArray<ArrayList<Integer>> deletedMessages, boolean isReactions) {
++        if (!isReactions && desu.inugram.InuConfig.SAVE_DELETED_MESSAGES.getValue()) {
++            return;
++        }
+         ArrayList<MessageObject> popupArrayRemove = new ArrayList<>(0);
+         notificationsQueue.postRunnable(() -> {
+             int old_unread_count = total_unread_count;

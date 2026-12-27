@@ -1,0 +1,173 @@
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ContactAddActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/ContactAddActivity.java
+index 2aa6709..5b88b93 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/ContactAddActivity.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/ContactAddActivity.java
+@@ -209,10 +209,15 @@ public class ContactAddActivity extends BaseFragment implements NotificationCent
+                         user.contact = true;
+                         final TLRPC.TL_textWithEntities note = noteField.getTextWithEntities();
+                         getMessagesController().putUser(user, false);
++                        desu.inugram.helpers.telegator.ContactCustomEmoji.saveInlineNames(
++                                user_id,
++                                firstNameField.editText.getText(),
++                                lastNameField.editText.getText()
++                        );
+                         getContactsController().addContact(user, note, needAddException && checkShare);
+                         SharedPreferences preferences = MessagesController.getNotificationsSettings(currentAccount);
+                         preferences.edit().putInt("dialog_bar_vis3" + user_id, 3).commit();
+-                        getNotificationCenter().postNotificationName(NotificationCenter.updateInterfaces, MessagesController.UPDATE_MASK_NAME);
++                        getNotificationCenter().postNotificationName(NotificationCenter.updateInterfaces, MessagesController.UPDATE_MASK_NAME | MessagesController.UPDATE_MASK_EMOJI_STATUS);
+                         getNotificationCenter().postNotificationName(NotificationCenter.peerSettingsDidLoad, user_id);
+                         if (userInfo != null) {
+                             if (note != null && note.text.length() > 0) {
+@@ -312,7 +317,9 @@ public class ContactAddActivity extends BaseFragment implements NotificationCent
+                 focused = hasFocus;
+             }
+         });
+-        firstNameField.setText(firstNameFromCard);
++        attachInlineEmojiPicker(context, firstNameField);
++        firstNameField.setText(desu.inugram.helpers.telegator.ContactCustomEmoji.applyToField(
++                user_id, false, firstNameFromCard, firstNameField.editText.getPaint().getFontMetricsInt()));
+ 
+         lastNameField = new EditTextCell(context, getString(R.string.LastName), false, false, -1, resourcesProvider);
+         lastNameField.editText.setImeOptions(EditorInfo.IME_ACTION_NEXT);
+@@ -328,7 +335,9 @@ public class ContactAddActivity extends BaseFragment implements NotificationCent
+             }
+             return false;
+         });
+-        lastNameField.setText(lastNameFromCard);
++        attachInlineEmojiPicker(context, lastNameField);
++        lastNameField.setText(desu.inugram.helpers.telegator.ContactCustomEmoji.applyToField(
++                user_id, true, lastNameFromCard, lastNameField.editText.getPaint().getFontMetricsInt()));
+ 
+         noteField = new EditTextCell(context, getString(R.string.AddNotes), true, true, getMessagesController().config.contactNoteLengthLimit.get(), resourcesProvider);
+         ThemeBind.linkTextColor(noteField.editText, Theme.key_chat_messageLinkIn, getResourceProvider());
+@@ -1058,4 +1067,75 @@ public class ContactAddActivity extends BaseFragment implements NotificationCent
+         keys.add(Theme.key_actionBarDefaultSelector);
+         keys.add(Theme.key_actionBarDefaultTitle);
+     }
++
++    private void attachInlineEmojiPicker(Context context, EditTextCell field) {
++        field.editText.setPadding(
++                field.editText.getPaddingLeft(),
++                field.editText.getPaddingTop(),
++                field.editText.getPaddingRight() + AndroidUtilities.dp(48),
++                field.editText.getPaddingBottom()
++        );
++        android.widget.ImageView btn = new android.widget.ImageView(context);
++        btn.setScaleType(android.widget.ImageView.ScaleType.CENTER);
++        btn.setImageResource(R.drawable.input_smile);
++        btn.setColorFilter(new android.graphics.PorterDuffColorFilter(
++                Theme.getColor(Theme.key_windowBackgroundWhiteGrayIcon, resourcesProvider),
++                android.graphics.PorterDuff.Mode.SRC_IN));
++        btn.setBackground(Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector, resourcesProvider)));
++        btn.setOnClickListener(v -> {
++            field.editText.requestFocus();
++            org.telegram.ui.SelectAnimatedEmojiDialog emojiDialog = new org.telegram.ui.SelectAnimatedEmojiDialog(
++                    ContactAddActivity.this,
++                    context,
++                    true,
++                    null,
++                    org.telegram.ui.SelectAnimatedEmojiDialog.TYPE_EMOJI_STATUS,
++                    resourcesProvider
++            ) {
++                @Override
++                protected void onEmojiSelected(View view, Long documentId, TLRPC.Document document,
++                                               org.telegram.tgnet.tl.TL_stars.TL_starGiftUnique gift, Integer until) {
++                    if (documentId == null || documentId == 0L) {
++                        return;
++                    }
++                    String alt = document != null ? MessageObject.findAnimatedEmojiEmoticon(document, "\u2B50") : "\u2B50";
++                    if (TextUtils.isEmpty(alt)) {
++                        alt = "\u2B50";
++                    }
++                    android.text.SpannableString spanStr = new android.text.SpannableString(alt);
++                    org.telegram.ui.Components.AnimatedEmojiSpan span = document != null
++                            ? new org.telegram.ui.Components.AnimatedEmojiSpan(document, field.editText.getPaint().getFontMetricsInt())
++                            : new org.telegram.ui.Components.AnimatedEmojiSpan(documentId, field.editText.getPaint().getFontMetricsInt());
++                    spanStr.setSpan(span, 0, spanStr.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
++                    android.text.Editable editable = field.editText.getText();
++                    if (editable != null) {
++                        int start = Math.max(0, field.editText.getSelectionStart());
++                        int end = Math.max(0, field.editText.getSelectionEnd());
++                        if (start > end) {
++                            int tmp = start;
++                            start = end;
++                            end = tmp;
++                        }
++                        if (start > editable.length()) {
++                            start = editable.length();
++                        }
++                        if (end > editable.length()) {
++                            end = editable.length();
++                        }
++                        editable.replace(start, end, spanStr);
++                        field.editText.setSelection(Math.min(start + spanStr.length(), editable.length()));
++                    }
++                }
++            };
++            org.telegram.ui.SelectAnimatedEmojiDialog.SelectAnimatedEmojiDialogWindow popup =
++                    new org.telegram.ui.SelectAnimatedEmojiDialog.SelectAnimatedEmojiDialogWindow(
++                            emojiDialog,
++                            AndroidUtilities.dp(320),
++                            AndroidUtilities.dp(360)
++                    );
++            popup.showAsDropDown(btn, -AndroidUtilities.dp(276), 0);
++            popup.dimBehind();
++        });
++        field.addView(btn, LayoutHelper.createFrame(44, 44, android.view.Gravity.RIGHT | android.view.Gravity.CENTER_VERTICAL, 0, 0, 8, 0));
++    }
+ }
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Cells/UserCell.java b/TMessagesProj/src/main/java/org/telegram/ui/Cells/UserCell.java
+index 1d9fb6e..e807686 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Cells/UserCell.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Cells/UserCell.java
+@@ -726,6 +726,10 @@ public class UserCell extends FrameLayout implements NotificationCenter.Notifica
+             if (name != null) {
+                 try {
+                     name = Emoji.replaceEmoji(name, nameTextView.getPaint().getFontMetricsInt(), false);
++                    if (currentUser != null) {
++                        name = desu.inugram.helpers.telegator.ContactCustomEmoji.applyToDisplayName(
++                                currentUser.id, name, nameTextView.getPaint().getFontMetricsInt());
++                    }
+                 } catch (Exception ignore) {}
+             }
+             nameTextView.setText(name);
+@@ -744,6 +748,10 @@ public class UserCell extends FrameLayout implements NotificationCenter.Notifica
+             if (name != null) {
+                 try {
+                     name = Emoji.replaceEmoji(name, nameTextView.getPaint().getFontMetricsInt(), false);
++                    if (currentUser != null) {
++                        name = desu.inugram.helpers.telegator.ContactCustomEmoji.applyToDisplayName(
++                                currentUser.id, name, nameTextView.getPaint().getFontMetricsInt());
++                    }
+                 } catch (Exception ignore) {}
+             }
+             nameTextView.setText(name);
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Cells/DialogCell.java b/TMessagesProj/src/main/java/org/telegram/ui/Cells/DialogCell.java
+index a0bbc08..9e2dab6 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Cells/DialogCell.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Cells/DialogCell.java
+@@ -2544,6 +2544,10 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+                 nameStringFinal = TextUtils.ellipsize(nameStringFinal, Theme.dialogs_namePaint[paintIndex], ellipsizeWidth, TextUtils.TruncateAt.END);
+             }
+             nameStringFinal = Emoji.replaceEmoji(nameStringFinal, Theme.dialogs_namePaint[paintIndex].getFontMetricsInt(), false);
++            if (user != null) {
++                nameStringFinal = desu.inugram.helpers.telegator.ContactCustomEmoji.applyToDisplayName(
++                        user.id, nameStringFinal, Theme.dialogs_namePaint[paintIndex].getFontMetricsInt());
++            }
+             if (message != null && message.hasHighlightedWords()) {
+                 CharSequence s = AndroidUtilities.highlightText(nameStringFinal, message.highlightedWords, resourcesProvider);
+                 if (s != null) {
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java
+index 9286ee8..cc0aead 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java
+@@ -12802,6 +12802,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+             hasCustomPhoto = user.photo != null && user.photo.personal;
+             try {
+                 newString = Emoji.replaceEmoji(newString, nameTextView.getPaint().getFontMetricsInt(), false);
++                newString = desu.inugram.helpers.telegator.ContactCustomEmoji.applyToDisplayName(
++                        user.id, newString, nameTextView.getPaint().getFontMetricsInt());
+             } catch (Exception ignore) {
+             }
+             if (copyFromChatActivity) {
