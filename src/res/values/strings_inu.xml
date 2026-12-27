@@ -555,6 +555,13 @@
     <string name="TelegatorVerifySection">Verify functionality</string>
     <string name="TelegatorVerifyRun">Verify functionality</string>
     <string name="TelegatorVerifyDesc">Runs checks on enabled Telegator features and saves a .txt report to Downloads. Disabled features are skipped.</string>
+    <string name="TelegatorDbSyncMediaPhotos">Photos</string>
+    <string name="TelegatorDbSyncMediaVideos">Videos</string>
+    <string name="TelegatorDbSyncMediaGifs">GIFs</string>
+    <string name="TelegatorDbSyncMediaVoices">Voice messages</string>
+    <string name="TelegatorDbSyncMediaFiles">Files</string>
+    <string name="TelegatorDbSyncMediaStickers">Stickers</string>
+    <string name="TelegatorDbSyncStart">Start database sync</string>
     <string name="InuSlopBlockedAvatars">Blocked avatars</string>
     <string name="InuCodeBlock">Code block</string>
     <string name="InuCodeLanguage">Code language</string>

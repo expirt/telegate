@@ -37,6 +37,8 @@ class BackupSettingsActivity : SettingsPageActivity(), NotificationCenter.Notifi
     private var dbMeta: TelegatorDbSyncHelper.DbCloudMeta? = null
     private var loading: Boolean = false
     private var hasBackup: Boolean = false
+    private var dbMediaExpanded: Boolean = false
+    private var dbMediaHeader: MenuElementsHeaderCell? = null
 
     private var cloudCard: CloudSyncCell? = null
 
@@ -203,6 +205,32 @@ class BackupSettingsActivity : SettingsPageActivity(), NotificationCenter.Notifi
                 LocaleController.getString(R.string.TelegatorSyncDatabase),
             ).setEnabled(syncAccount >= 0 && !loading)
         )
+        val mediaOpts = TelegatorDbSyncHelper.loadSyncMediaOptions()
+        val mediaHeader = dbMediaHeader ?: MenuElementsHeaderCell(context, resourceProvider).also {
+            dbMediaHeader = it
+        }
+        mediaHeader.setState(
+            "Media to include",
+            "${mediaOpts.selectedCount}/6",
+            dbMediaExpanded,
+            animate = false,
+        )
+        items.add(UItem.asCustom(ROW_DB_MEDIA_HEADER, mediaHeader))
+        if (dbMediaExpanded) {
+            items.add(WrapCheckCell.Factory.of(CHECK_MEDIA_PHOTOS, LocaleController.getString(R.string.TelegatorDbSyncMediaPhotos), mediaOpts.photos, !loading))
+            items.add(WrapCheckCell.Factory.of(CHECK_MEDIA_VIDEOS, LocaleController.getString(R.string.TelegatorDbSyncMediaVideos), mediaOpts.videos, !loading))
+            items.add(WrapCheckCell.Factory.of(CHECK_MEDIA_GIFS, LocaleController.getString(R.string.TelegatorDbSyncMediaGifs), mediaOpts.gifs, !loading))
+            items.add(WrapCheckCell.Factory.of(CHECK_MEDIA_VOICES, LocaleController.getString(R.string.TelegatorDbSyncMediaVoices), mediaOpts.voices, !loading))
+            items.add(WrapCheckCell.Factory.of(CHECK_MEDIA_FILES, LocaleController.getString(R.string.TelegatorDbSyncMediaFiles), mediaOpts.files, !loading))
+            items.add(WrapCheckCell.Factory.of(CHECK_MEDIA_STICKERS, LocaleController.getString(R.string.TelegatorDbSyncMediaStickers), mediaOpts.stickers, !loading))
+            items.add(
+                UItem.asButton(
+                    BUTTON_SYNC_DATABASE_START,
+                    R.drawable.entiny_cloud,
+                    LocaleController.getString(R.string.TelegatorDbSyncStart),
+                ).setEnabled(syncAccount >= 0 && !loading)
+            )
+        }
         items.add(
             UItem.asButton(
                 BUTTON_DB_TAKEOUT,
@@ -264,6 +292,14 @@ class BackupSettingsActivity : SettingsPageActivity(), NotificationCenter.Notifi
             BUTTON_RESET -> confirmReset()
             BUTTON_SYNC_NOW -> onSyncClick()
             BUTTON_SYNC_DATABASE -> onSyncDatabaseClick()
+            BUTTON_SYNC_DATABASE_START -> startDatabaseSyncNow()
+            ROW_DB_MEDIA_HEADER -> toggleDbMediaChecklist(animate = true)
+            CHECK_MEDIA_PHOTOS -> toggleMediaOpt("photos", !TelegatorDbSyncHelper.loadSyncMediaOptions().photos, view)
+            CHECK_MEDIA_VIDEOS -> toggleMediaOpt("videos", !TelegatorDbSyncHelper.loadSyncMediaOptions().videos, view)
+            CHECK_MEDIA_GIFS -> toggleMediaOpt("gifs", !TelegatorDbSyncHelper.loadSyncMediaOptions().gifs, view)
+            CHECK_MEDIA_VOICES -> toggleMediaOpt("voices", !TelegatorDbSyncHelper.loadSyncMediaOptions().voices, view)
+            CHECK_MEDIA_FILES -> toggleMediaOpt("files", !TelegatorDbSyncHelper.loadSyncMediaOptions().files, view)
+            CHECK_MEDIA_STICKERS -> toggleMediaOpt("stickers", !TelegatorDbSyncHelper.loadSyncMediaOptions().stickers, view)
             BUTTON_RESTORE -> if (syncAccount >= 0 && !loading) onRestoreClick()
             BUTTON_DELETE -> if (syncAccount >= 0 && !loading) onDeleteClick()
         }
@@ -377,13 +413,37 @@ class BackupSettingsActivity : SettingsPageActivity(), NotificationCenter.Notifi
         }
     }
 
+    private fun toggleDbMediaChecklist(animate: Boolean) {
+        dbMediaExpanded = !dbMediaExpanded
+        val opts = TelegatorDbSyncHelper.loadSyncMediaOptions()
+        dbMediaHeader?.setState("Media to include", "${opts.selectedCount}/6", dbMediaExpanded, animate = animate)
+        listView?.adapter?.update(true)
+    }
+
+    private fun toggleMediaOpt(key: String, next: Boolean, view: View) {
+        TelegatorDbSyncHelper.setSyncMediaOption(key, next)
+        (view as? WrapCheckCell)?.setChecked(next, true)
+        val opts = TelegatorDbSyncHelper.loadSyncMediaOptions()
+        dbMediaHeader?.setState("Media to include", "${opts.selectedCount}/6", dbMediaExpanded, animate = false)
+    }
+
     private fun onSyncDatabaseClick() {
         if (loading) return
+        if (!TelegatorDbSyncHelper.hasSeenChecklist() && !dbMediaExpanded) {
+            toggleDbMediaChecklist(animate = true)
+            return
+        }
+        startDatabaseSyncNow()
+    }
+
+    private fun startDatabaseSyncNow() {
+        if (loading) return
         val session = currentValidSession() ?: return
+        TelegatorDbSyncHelper.markChecklistSeen()
         cancelActiveOp()
         loading = true
         refreshList()
-        TelegatorDbSyncHelper.syncDatabaseToCloud(this, session) { ok, err ->
+        TelegatorDbSyncHelper.syncDatabaseToCloud(this, session, TelegatorDbSyncHelper.loadSyncMediaOptions()) { ok, err ->
             if (isFinished || parentActivity == null) return@syncDatabaseToCloud
             loading = false
             if (ok) reloadFromCloud() else {
@@ -535,6 +595,14 @@ class BackupSettingsActivity : SettingsPageActivity(), NotificationCenter.Notifi
         private val CARD_CLOUD = InuUtils.generateId()
         private val BUTTON_SYNC_NOW = InuUtils.generateId()
         private val BUTTON_SYNC_DATABASE = InuUtils.generateId()
+        private val BUTTON_SYNC_DATABASE_START = InuUtils.generateId()
+        private val ROW_DB_MEDIA_HEADER = InuUtils.generateId()
+        private val CHECK_MEDIA_PHOTOS = InuUtils.generateId()
+        private val CHECK_MEDIA_VIDEOS = InuUtils.generateId()
+        private val CHECK_MEDIA_GIFS = InuUtils.generateId()
+        private val CHECK_MEDIA_VOICES = InuUtils.generateId()
+        private val CHECK_MEDIA_FILES = InuUtils.generateId()
+        private val CHECK_MEDIA_STICKERS = InuUtils.generateId()
         private val BUTTON_DB_TAKEOUT = InuUtils.generateId()
         private val BUTTON_RESTORE = InuUtils.generateId()
         private val BUTTON_RESTORE_FILE = InuUtils.generateId()
@@ -552,6 +620,12 @@ class BackupSettingsActivity : SettingsPageActivity(), NotificationCenter.Notifi
             entries = listOf(
                 SearchRegistry.Entry("cloud-sync-now", R.string.InuCloudSyncNow, BUTTON_SYNC_NOW),
                 SearchRegistry.Entry("cloud-sync-database", R.string.TelegatorSyncDatabase, BUTTON_SYNC_DATABASE),
+                SearchRegistry.Entry("db-sync-photos", R.string.TelegatorDbSyncMediaPhotos, CHECK_MEDIA_PHOTOS),
+                SearchRegistry.Entry("db-sync-videos", R.string.TelegatorDbSyncMediaVideos, CHECK_MEDIA_VIDEOS),
+                SearchRegistry.Entry("db-sync-gifs", R.string.TelegatorDbSyncMediaGifs, CHECK_MEDIA_GIFS),
+                SearchRegistry.Entry("db-sync-voice", R.string.TelegatorDbSyncMediaVoices, CHECK_MEDIA_VOICES),
+                SearchRegistry.Entry("db-sync-files", R.string.TelegatorDbSyncMediaFiles, CHECK_MEDIA_FILES),
+                SearchRegistry.Entry("db-sync-stickers", R.string.TelegatorDbSyncMediaStickers, CHECK_MEDIA_STICKERS),
                 SearchRegistry.Entry("db-takeout", R.string.TelegatorDbTakeout, BUTTON_DB_TAKEOUT),
                 SearchRegistry.Entry("cloud-restore", R.string.InuCloudRestore, BUTTON_RESTORE),
                 SearchRegistry.Entry("restore-from-file", R.string.TelegatorRestoreFromFile, BUTTON_RESTORE_FILE),

@@ -48,27 +48,77 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import java.util.zip.Deflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 /**
- * Native Telegator (entinyGram-format) database backup, Takeout export/import, and cloud sync.
+ * Native Telegator (entinyGram-format) database backup, Takeout export/import, and hidden cloud sync.
  *
- * - Small backups (<= ~2 MB zip / 900 chunks) upload straight to Telegram Bot CloudStorage.
- * - Larger backups (e.g., tens of thousands of messages, up to 2 GB) upload silently to the
- *   user's Saved Messages tagged with a unique sync ID and store a pointer in CloudStorage,
- *   so Restore from Cloud works seamlessly regardless of database size.
+ * - Cloud sync stores the database strictly inside Telegram Bot CloudStorage (same hidden storage
+ *   as "Sync now" — never writes to Saved Messages).
+ * - Takeout exports a full portable `.zip` for arbitrarily large databases.
  */
 object TelegatorDbSyncHelper {
     const val REQUEST_RESTORE_FILE = 31902
 
+    private const val PREFS_NAME = "telegator_db_sync"
     private const val DB_MANIFEST_KEY = "tg_db_manifest"
     private const val DB_CHUNK_PREFIX = "tg_db_chunk_"
     private const val DB_UPDATED_AT_KEY = "tg_db_updated_at"
-    private const val MAX_CHUNK_CHARS = 3000
-    private const val MAX_CLOUD_CHUNKS = 900 // safely under Bot CloudStorage's 1024-key cap
+    private const val MAX_CHUNK_CHARS = 3900
+    private const val MAX_CLOUD_CHUNKS = 960 // safely under Bot CloudStorage's 1024-key cap
     private const val RESTORE_BATCH_SIZE = 50
+
+    data class SyncMediaOptions(
+        val photos: Boolean = false,
+        val videos: Boolean = false,
+        val gifs: Boolean = false,
+        val voices: Boolean = false,
+        val files: Boolean = false,
+        val stickers: Boolean = false,
+    ) {
+        val allIncluded: Boolean
+            get() = photos && videos && gifs && voices && files && stickers
+        val selectedCount: Int
+            get() = listOf(photos, videos, gifs, voices, files, stickers).count { it }
+    }
+
+    fun loadSyncMediaOptions(): SyncMediaOptions {
+        val p = ApplicationLoader.applicationContext
+            ?.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+            ?: return SyncMediaOptions()
+        return SyncMediaOptions(
+            photos = p.getBoolean("photos", false),
+            videos = p.getBoolean("videos", false),
+            gifs = p.getBoolean("gifs", false),
+            voices = p.getBoolean("voices", false),
+            files = p.getBoolean("files", false),
+            stickers = p.getBoolean("stickers", false),
+        )
+    }
+
+    fun setSyncMediaOption(key: String, enabled: Boolean) {
+        ApplicationLoader.applicationContext
+            ?.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+            ?.edit()
+            ?.putBoolean(key, enabled)
+            ?.apply()
+    }
+
+    fun hasSeenChecklist(): Boolean =
+        ApplicationLoader.applicationContext
+            ?.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+            ?.getBoolean("checklist_seen", false) == true
+
+    fun markChecklistSeen() {
+        ApplicationLoader.applicationContext
+            ?.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+            ?.edit()
+            ?.putBoolean("checklist_seen", true)
+            ?.apply()
+    }
 
     private const val TAKEOUT_FORMAT = "telegator-takeout-v1"
     private const val ENTRY_META = "meta.json"
@@ -140,6 +190,7 @@ object TelegatorDbSyncHelper {
     fun syncDatabaseToCloud(
         fragment: BaseFragment,
         session: CloudSettingsHelper.CloudSession,
+        mediaOptions: SyncMediaOptions = loadSyncMediaOptions(),
         onDone: (Boolean, String?) -> Unit,
     ) {
         val activity = fragment.parentActivity ?: return
@@ -149,7 +200,7 @@ object TelegatorDbSyncHelper {
         Utilities.globalQueue.postRunnable {
             val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
             val zipFile = File(AndroidUtilities.getCacheDir(), "telegator-db-sync-$stamp.zip")
-            val built = runCatching { buildTakeoutZip(zipFile) }
+            val built = runCatching { buildTakeoutZip(zipFile, mediaOptions) }
             if (built.isFailure) {
                 zipFile.delete()
                 val err = built.exceptionOrNull()
@@ -162,7 +213,8 @@ object TelegatorDbSyncHelper {
             }
             val (delCount, editCount) = built.getOrThrow()
             val fileSize = zipFile.length()
-            val b64 = if (fileSize <= (MAX_CLOUD_CHUNKS * MAX_CHUNK_CHARS * 3L) / 4L) {
+            val maxRawBytes = (MAX_CLOUD_CHUNKS * MAX_CHUNK_CHARS * 3L) / 4L
+            val b64 = if (fileSize <= maxRawBytes) {
                 runCatching { Base64.encodeToString(zipFile.readBytes(), Base64.NO_WRAP) }.getOrNull()
             } else null
 
@@ -190,60 +242,13 @@ object TelegatorDbSyncHelper {
                 }
             }
 
-            // Large DB (> ~2 MB zip): upload silently to Saved Messages and save pointer in CloudStorage
-            val tag = "tgdb_$syncId"
+            // Never fall back to Saved Messages — keep hidden CloudStorage strict
+            zipFile.delete()
+            val sizeMb = String.format(Locale.US, "%.1f MB", fileSize / 1048576.0)
+            val capMb = String.format(Locale.US, "%.1f MB", maxRawBytes / 1048576.0)
             AndroidUtilities.runOnUIThread {
-                val account = session.account
-                val selfId = UserConfig.getInstance(account).clientUserId
-                if (selfId == 0L) {
-                    zipFile.delete()
-                    runCatching { if (progress.isShowing) progress.dismiss() }
-                    onDone(false, "Account not active")
-                    return@runOnUIThread
-                }
-                SendMessagesHelper.prepareSendingDocument(
-                    AccountInstance.getInstance(account),
-                    zipFile.absolutePath, zipFile.absolutePath,
-                    null, "#telegator_db_sync #$tag", "application/zip", selfId,
-                    null, null, null, null, null,
-                    true, 0, null, null, false,
-                )
-                val manifest = JSONObject()
-                    .put("mode", "saved")
-                    .put("id", syncId)
-                    .put("tag", tag)
-                    .put("ts", now)
-                    .put("size", fileSize)
-                    .put("del", delCount)
-                    .put("ed", editCount)
-                    .toString()
-                val op = CloudSettingsHelper.CloudOp(session)
-                CloudStorageHelper.getItem(op, DB_MANIFEST_KEY) { prevRaw, _ ->
-                    CloudStorageHelper.setItem(op, DB_MANIFEST_KEY, manifest) { _, err ->
-                        if (err != null) {
-                            op.finish()
-                            runCatching { if (progress.isShowing) progress.dismiss() }
-                            onDone(false, err)
-                            return@setItem
-                        }
-                        CloudStorageHelper.setItem(op, DB_UPDATED_AT_KEY, now.toString()) { _, _ ->
-                            val prev = parseManifest(prevRaw)
-                            if (prev != null && prev.mode == "cloud" && prev.chunks > 0) {
-                                removeChunks(op, "$DB_CHUNK_PREFIX${prev.syncId}_", prev.chunks)
-                            } else {
-                                op.finish()
-                            }
-                            runCatching { if (progress.isShowing) progress.dismiss() }
-                            if (!fragment.isFinished) {
-                                val mb = String.format(Locale.US, "%.1f MB", fileSize / 1048576.0)
-                                BulletinFactory.of(fragment).createSimpleBulletin(
-                                    R.raw.done, "Uploading database ($mb) to Saved Messages ($tag)"
-                                ).show()
-                            }
-                            onDone(true, null)
-                        }
-                    }
-                }
+                runCatching { if (progress.isShowing) progress.dismiss() }
+                onDone(false, "Database ($sizeMb) exceeds hidden CloudStorage limit (~$capMb). Uncheck media or use Takeout.")
             }
         }
     }
@@ -646,7 +651,7 @@ object TelegatorDbSyncHelper {
         }
     }
 
-    private fun buildTakeoutZip(outZip: File): Pair<Int, Int> {
+    private fun buildTakeoutZip(outZip: File, mediaOptions: SyncMediaOptions? = null): Pair<Int, Int> {
         val snap = File(AndroidUtilities.getCacheDir(), "tg-arch-snap-${System.currentTimeMillis()}.db")
         var delCount = 0
         var editCount = 0
@@ -663,8 +668,33 @@ object TelegatorDbSyncHelper {
                         while (c.next()) accounts.add(c.longValue(0))
                     }
                 }
+                if (mediaOptions != null && !mediaOptions.allIncluded && snap.isFile) {
+                    runCatching {
+                        val sdb = android.database.sqlite.SQLiteDatabase.openDatabase(
+                            snap.absolutePath, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE
+                        )
+                        try {
+                            if (mediaOptions.selectedCount == 0) {
+                                sdb.execSQL("DELETE FROM entiny_files")
+                            } else {
+                                val keepPatterns = ArrayList<String>()
+                                if (mediaOptions.photos) keepPatterns.add("(key LIKE '%.jpg' OR key LIKE '%.jpeg' OR key LIKE '%.png' OR key LIKE '%.webp')")
+                                if (mediaOptions.videos) keepPatterns.add("(key LIKE '%.mp4' OR key LIKE '%.mov' OR key LIKE '%.mkv')")
+                                if (mediaOptions.gifs) keepPatterns.add("(key LIKE '%gif%')")
+                                if (mediaOptions.voices) keepPatterns.add("(key LIKE '%.ogg' OR key LIKE '%.oga' OR key LIKE '%.opus')")
+                                if (mediaOptions.stickers) keepPatterns.add("(key LIKE '%.tgs' OR key LIKE '%.webp' OR key LIKE '%.webm')")
+                                if (!mediaOptions.files && keepPatterns.isNotEmpty()) {
+                                    sdb.execSQL("DELETE FROM entiny_files WHERE NOT (${keepPatterns.joinToString(" OR ")})")
+                                }
+                            }
+                            sdb.execSQL("VACUUM")
+                        } finally {
+                            sdb.close()
+                        }
+                    }
+                }
             }
-            ZipOutputStream(FileOutputStream(outZip)).use { zos ->
+            ZipOutputStream(FileOutputStream(outZip)).apply { setLevel(Deflater.BEST_COMPRESSION) }.use { zos ->
                 if (snap.isFile && snap.length() > 0) {
                     zos.putNextEntry(ZipEntry(ENTRY_ARCHIVE_DB))
                     FileInputStream(snap).use { it.copyTo(zos, 64 * 1024) }
@@ -959,9 +989,11 @@ object TelegatorDbSyncHelper {
                         val docType = o.optInt("typ", 0)
                         val mime = o.optString("mime", "").takeIf { it.isNotEmpty() }
                         val rawPath = o.optString("mp", "").takeIf { it.isNotEmpty() }
-                        val (mediaObj, resolvedPath) = buildMedia(
+                        val (builtMedia, resolvedPath) = buildMedia(
                             docType, decodeB64(o, "doc"), decodeB64(o, "th"), decodeB64(o, "at"), mime, rawPath, date
                         )
+                        val placeholder = if (builtMedia == null && docType != 0) buildPlaceholderMedia(docType, mime, rawPath, date) else null
+                        val mediaObj = builtMedia ?: placeholder
                         val text = o.optString("t", "")
                         val finalText = if (text.isBlank() && mediaObj == null && docType != 0) mediaFallbackLabel(docType, mime, rawPath) else text
                         val msg = TLRPC.TL_message().apply {
@@ -1059,9 +1091,11 @@ object TelegatorDbSyncHelper {
                         val docType = o.optInt("typ", 0)
                         val mime = o.optString("mime", "").takeIf { it.isNotEmpty() }
                         val rawPath = o.optString("mp", "").takeIf { it.isNotEmpty() }
-                        val (mediaObj, resolvedPath) = buildMedia(
+                        val (builtMedia, resolvedPath) = buildMedia(
                             docType, decodeB64(o, "doc"), decodeB64(o, "th"), decodeB64(o, "at"), mime, rawPath, date
                         )
+                        val placeholder = if (builtMedia == null && docType != 0) buildPlaceholderMedia(docType, mime, rawPath, date) else null
+                        val mediaObj = builtMedia ?: placeholder
                         val text = o.optString("t", "")
                         val finalText = if (text.isBlank() && mediaObj == null && docType != 0) mediaFallbackLabel(docType, mime, rawPath) else text
                         val entities = deserializeMultiple(decodeB64(o, "ent")) { d ->
@@ -1092,6 +1126,78 @@ object TelegatorDbSyncHelper {
     private fun decodeB64(o: JSONObject, key: String): ByteArray? {
         val s = o.optString(key, "")
         return if (s.isEmpty()) null else runCatching { Base64.decode(s, Base64.DEFAULT) }.getOrNull()
+    }
+
+    // Tiny valid stripped JPEG thumbnail (soft blurred neutral placeholder)
+    private val BLURRED_STRIPPED_THUMB = byteArrayOf(
+        0x01, 0x08, 0x08, 0x38.toByte(), 0x20.toByte(), 0x16.toByte(), 0x20.toByte(), 0x16.toByte(),
+        0x20.toByte(), 0x16.toByte(), 0x3f.toByte(), 0x00.toByte(),
+    )
+
+    private fun buildPlaceholderMedia(docType: Int, mime: String?, mediaPath: String?, msgDate: Int): TLRPC.MessageMedia? {
+        val ml = mime.orEmpty().lowercase(Locale.US)
+        val pathLower = mediaPath.orEmpty().lowercase(Locale.US)
+        return when {
+            docType == DOC_PHOTO -> TLRPC.TL_messageMediaPhoto().apply {
+                flags = 1
+                photo = TLRPC.TL_photo().apply {
+                    file_reference = ByteArray(0)
+                    date = msgDate
+                    sizes.add(TLRPC.TL_photoStrippedSize().apply {
+                        type = "i"
+                        bytes = BLURRED_STRIPPED_THUMB.copyOf()
+                        w = 320
+                        h = 240
+                    })
+                }
+            }
+            docType == DOC_FILE && (ml.contains("ogg") || pathLower.endsWith(".ogg") || pathLower.endsWith(".oga")) -> {
+                TLRPC.TL_messageMediaDocument().apply {
+                    flags = 1
+                    document = TLRPC.TL_document().apply {
+                        file_reference = ByteArray(0)
+                        date = msgDate
+                        size = 0L
+                        mime_type = "audio/ogg"
+                        attributes.add(TLRPC.TL_documentAttributeAudio().apply {
+                            voice = true
+                            duration = 0.0
+                            waveform = ByteArray(0)
+                            flags = 1024
+                        })
+                    }
+                }
+            }
+            docType == DOC_FILE && (ml.startsWith("video/") || pathLower.contains("animation.gif")) -> {
+                val isGif = pathLower.contains("animation.gif")
+                TLRPC.TL_messageMediaDocument().apply {
+                    flags = 1
+                    document = TLRPC.TL_document().apply {
+                        file_reference = ByteArray(0)
+                        date = msgDate
+                        size = 0L
+                        mime_type = if (mime.isNullOrEmpty()) "video/mp4" else mime
+                        thumbs.add(TLRPC.TL_photoStrippedSize().apply {
+                            type = "i"
+                            bytes = BLURRED_STRIPPED_THUMB.copyOf()
+                            w = 320
+                            h = 240
+                        })
+                        flags = 1
+                        attributes.add(TLRPC.TL_documentAttributeVideo().apply {
+                            duration = 0.0
+                            w = 320
+                            h = 240
+                            supports_streaming = false
+                        })
+                        if (isGif) {
+                            attributes.add(TLRPC.TL_documentAttributeAnimated())
+                        }
+                    }
+                }
+            }
+            else -> null
+        }
     }
 
     private fun mediaFallbackLabel(docType: Int, mime: String?, mediaPath: String?): String {
