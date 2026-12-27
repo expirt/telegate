@@ -1,7 +1,6 @@
 package desu.inugram.proxy
 
 import android.content.Context
-import android.content.SharedPreferences
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.NotificationCenter
 import org.telegram.messenger.Utilities
@@ -69,8 +68,7 @@ object TgWsProxyHelper {
                 TgWsProxyBridge.stop(appCtx)
                 AndroidUtilities.runOnUIThread {
                     try {
-                        val prefs = appCtx.getSharedPreferences("mainconfig", Context.MODE_PRIVATE)
-                        prefs.edit().putBoolean("proxy_enabled", false).apply()
+                        purgeInjectedProxy(appCtx)
                         ConnectionsManager.setProxySettings(false, null)
                         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.proxySettingsChanged)
                     } catch (_: Throwable) {}
@@ -81,35 +79,46 @@ object TgWsProxyHelper {
     }
 
     @JvmStatic
+    fun purgeInjectedProxy(context: Context, host: String = "127.0.0.1", port: Int = 0) {
+        try {
+            val prefs = context.applicationContext.getSharedPreferences("mainconfig", Context.MODE_PRIVATE)
+            val savedIp = prefs.getString("proxy_ip", "")
+            val savedPort = prefs.getInt("proxy_port", 0)
+            if (savedIp == host && (port == 0 || savedPort == port)) {
+                prefs.edit()
+                    .remove("proxy_enabled")
+                    .remove("proxy_ip")
+                    .remove("proxy_port")
+                    .remove("proxy_user")
+                    .remove("proxy_pass")
+                    .remove("proxy_secret")
+                    .apply()
+            }
+            val list = org.telegram.messenger.SharedConfig.proxyList
+            val stale = list.filter { it.address == host && (port == 0 || it.port == port) }
+            if (stale.isNotEmpty()) {
+                for (p in stale) org.telegram.messenger.SharedConfig.deleteProxy(p)
+            }
+        } catch (_: Throwable) {}
+    }
+
+    @JvmStatic
     fun applyProxyToTelegram(context: Context, host: String, port: Int, secretWithPrefix: String?) {
         val appCtx = context.applicationContext
-        val prefs = appCtx.getSharedPreferences("mainconfig", Context.MODE_PRIVATE)
         val secret = secretWithPrefix ?: ""
-        prefs.edit()
-            .putBoolean("proxy_enabled", true)
-            .putString("proxy_ip", host)
-            .putInt("proxy_port", port)
-            .putString("proxy_user", "")
-            .putString("proxy_pass", "")
-            .putString("proxy_secret", secret)
-            .commit()
-        val settings = buildMtprotoSettings(prefs, host, port, secret)
+        // Keep TG WS Proxy purely in-memory so it never pollutes Telegram's proxy server list
+        purgeInjectedProxy(appCtx, host, port)
+        val settings = buildMtprotoSettings(host, port, secret)
         if (settings != null) {
             ConnectionsManager.setProxySettings(true, settings)
         }
-        NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.proxySettingsChanged)
     }
 
     private fun buildMtprotoSettings(
-        prefs: SharedPreferences,
         host: String,
         port: Int,
         secret: String,
     ): ProxySettings? {
-        runCatching {
-            val m = ProxySettings::class.java.getMethod("fromSharedPreferences", SharedPreferences::class.java)
-            return m.invoke(null, prefs) as? ProxySettings
-        }
         runCatching {
             val c = ProxySettings::class.java.getConstructor(
                 String::class.java, Int::class.javaPrimitiveType,

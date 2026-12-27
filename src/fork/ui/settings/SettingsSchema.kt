@@ -62,6 +62,16 @@ sealed class Row {
         val clickAt: ((SchemaPageActivity, View, Float) -> Unit)? = null,
     ) : Row()
 
+    class Collapsible(
+        val slug: String,
+        val titleRes: Int,
+        val childEntries: List<SearchRegistry.Entry>,
+        val summary: () -> CharSequence?,
+        val fillChildren: (SchemaPageActivity, ArrayList<UItem>) -> Unit,
+        val onChildClick: (SchemaPageActivity, UItem, View) -> Boolean,
+        val containsId: (Int) -> Boolean,
+    ) : Row()
+
     class Reorder(
         val slug: String,
         val titleRes: Int,
@@ -110,6 +120,7 @@ class Schema(
 ) {
     val rows: List<Row> = sections.flatMap { it.rows }
     internal val groupRows: List<Row.Group> = rows.filterIsInstance<Row.Group>()
+    internal val collapsibleRows: List<Row.Collapsible> = rows.filterIsInstance<Row.Collapsible>()
     internal val rowsById: Map<Int, Row> = rows.associateBy { it.id }
     internal val hasReorder: Boolean = rows.any { it is Row.Reorder }
 
@@ -125,15 +136,21 @@ class Schema(
             aliases = Schemas.LEGACY_PAGE_SLUGS[slug].orEmpty(),
             autoCollect = false,
             parentTitleRes = parentTitleRes,
-            entries = rows.mapNotNull { r ->
-                when (r) {
-                    is Row.Toggle -> entry(r.item.key.replace('_', '-'), r.titleRes, r.id)
-                    is Row.Choice -> entry(r.item.key.replace('_', '-'), r.titleRes, r.id)
-                    is Row.Group -> entry(r.slug, r.titleRes, r.id)
-                    is Row.Custom -> r.slug?.let { entry(it, r.titleRes, r.id) }
-                    is Row.Reorder -> entry(r.slug, r.titleRes, r.id)
-                    is Row.Slider -> entry(r.item.key.replace('_', '-'), r.titleRes, r.id)
-                    is Row.Link -> entry(r.slug, r.titleRes, r.id, r.visible)
+            entries = buildList {
+                for (r in rows) {
+                    when (r) {
+                        is Row.Toggle -> add(entry(r.item.key.replace('_', '-'), r.titleRes, r.id))
+                        is Row.Choice -> add(entry(r.item.key.replace('_', '-'), r.titleRes, r.id))
+                        is Row.Group -> add(entry(r.slug, r.titleRes, r.id))
+                        is Row.Custom -> r.slug?.let { add(entry(it, r.titleRes, r.id)) }
+                        is Row.Collapsible -> {
+                            add(entry(r.slug, r.titleRes, r.id))
+                            addAll(r.childEntries)
+                        }
+                        is Row.Reorder -> add(entry(r.slug, r.titleRes, r.id))
+                        is Row.Slider -> add(entry(r.item.key.replace('_', '-'), r.titleRes, r.id))
+                        is Row.Link -> add(entry(r.slug, r.titleRes, r.id, r.visible))
+                    }
                 }
             },
         )
@@ -264,6 +281,22 @@ class SectionBuilder {
         rows.add(Row.Custom(slug, titleRes, build, click, clickAt).also { it.visible = visible })
     }
 
+    fun collapsible(
+        slug: String,
+        titleRes: Int,
+        childEntries: List<SearchRegistry.Entry>,
+        summary: () -> CharSequence? = { null },
+        visible: (() -> Boolean)? = null,
+        fillChildren: (SchemaPageActivity, ArrayList<UItem>) -> Unit,
+        onChildClick: (SchemaPageActivity, UItem, View) -> Boolean,
+        containsId: (Int) -> Boolean,
+    ) {
+        rows.add(
+            Row.Collapsible(slug, titleRes, childEntries, summary, fillChildren, onChildClick, containsId)
+                .also { it.visible = visible }
+        )
+    }
+
     fun slider(
         item: InuConfig.Item<Int>,
         titleRes: Int,
@@ -330,6 +363,13 @@ class SchemaPageActivity(val schema: Schema = Schemas.CHATS) : SettingsPageActiv
     private val reorderSections = mutableListOf<Row.Reorder>()
     private val groups = HashMap<Int, ExpandableBoolGroup>().also { map ->
         schema.groupRows.forEach { map[it.id] = it.create(it.id) }
+    }
+    private val expandedCollapsibles = HashSet<Int>()
+
+    override fun withHighlight(itemId: Int): SettingsPageActivity = super.withHighlight(itemId).also {
+        for (row in schema.collapsibleRows) {
+            if (row.containsId(itemId)) expandedCollapsibles.add(row.id)
+        }
     }
 
     fun notifyAllAccounts(id: Int) = postNotificationForAllAccounts(id)
@@ -457,6 +497,25 @@ class SchemaPageActivity(val schema: Schema = Schemas.CHATS) : SettingsPageActiv
                 refresh()
             }
             is Row.Custom -> items.add(row.build(this, row.id))
+            is Row.Collapsible -> {
+                val expanded = row.id in expandedCollapsibles
+                val header = remember(row.id) {
+                    DrawerElementsGroup.buildHeader(
+                        context, resourceProvider,
+                        LocaleController.getString(row.titleRes),
+                        row.summary(),
+                        expanded,
+                    )
+                }
+                header.setState(
+                    SettingsBadge.title(LocaleController.getString(row.titleRes), slug = row.slug),
+                    row.summary(),
+                    expanded,
+                    animate = true,
+                )
+                items.add(UItem.asCustom(row.id, header))
+                if (expanded) row.fillChildren(this, items)
+            }
             is Row.Reorder -> {
                 items.add(UItem.asHeader(row.id, LocaleController.getString(row.titleRes)))
                 val entries = row.build(this)
@@ -504,6 +563,24 @@ class SchemaPageActivity(val schema: Schema = Schemas.CHATS) : SettingsPageActiv
                     refresh()
                 }) return
         }
+        for (row in schema.collapsibleRows) {
+            if (item.id == row.id) {
+                val nowExpanded = if (row.id in expandedCollapsibles) {
+                    expandedCollapsibles.remove(row.id); false
+                } else {
+                    expandedCollapsibles.add(row.id); true
+                }
+                (view as? MenuElementsHeaderCell)?.setState(
+                    SettingsBadge.title(LocaleController.getString(row.titleRes), slug = row.slug),
+                    row.summary(),
+                    nowExpanded,
+                    animate = true,
+                )
+                refresh()
+                return
+            }
+            if (row.id in expandedCollapsibles && row.onChildClick(this, item, view)) return
+        }
         val row = schema.rowsById[item.id] ?: return
         when (row) {
             is Row.Toggle -> {
@@ -526,6 +603,7 @@ class SchemaPageActivity(val schema: Schema = Schemas.CHATS) : SettingsPageActiv
             is Row.Custom -> if (row.clickAt != null) row.clickAt.invoke(this, view, x) else row.click(this, view)
             is Row.Slider -> Unit
             is Row.Group -> Unit
+            is Row.Collapsible -> Unit
             is Row.Reorder -> Unit
         }
     }

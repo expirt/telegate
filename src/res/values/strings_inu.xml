@@ -546,6 +546,12 @@
     <string name="InuCloudSyncing">Syncing…</string>
     <string name="InuCloudSyncNever">never backed up</string>
     <string name="InuCloudSyncNow">Sync now</string>
+    <string name="TelegatorSyncDatabase">Sync database</string>
+    <string name="TelegatorDbTakeout">Takeout</string>
+    <string name="TelegatorRestoreFromFile">Restore from file</string>
+    <string name="TelegatorTgWsProxy">TG WS Proxy</string>
+    <string name="TelegatorMenuElements">Menu elements</string>
+    <string name="TelegatorMenuElementsReorder">Reorder &amp; dividers</string>
     <string name="InuSlopBlockedAvatars">Blocked avatars</string>
     <string name="InuCodeBlock">Code block</string>
     <string name="InuCodeLanguage">Code language</string>

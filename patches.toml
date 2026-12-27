@@ -4086,3 +4086,8 @@ message = "Chunk forwarded message batches larger than 100 items to bypass the s
 author = "Telegator expirt@users.noreply.github.com"
 date = "2026-12-27T16:45:00Z"
 message = "Loop custom emojis infinitely everywhere in the UI."
+
+[patches."archive/telegator-keep-for-me.patch"]
+author = "Telegator expirt@users.noreply.github.com"
+date = "2026-12-27T17:55:00Z"
+message = "Add Keep for me option when deleting messages or conversations for the other user."

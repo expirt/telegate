@@ -12,12 +12,15 @@ import android.view.View
 import android.widget.FrameLayout
 import androidx.core.content.ContextCompat
 import desu.inugram.InuConfig
+import desu.inugram.helpers.InuUtils
+import desu.inugram.helpers.LongPressDragMenuHelper
 import desu.inugram.helpers.chat.ChatHelper
 import desu.inugram.helpers.icons.ScaledIconDrawable
 import desu.inugram.helpers.menu.MainTabsMenuConfig
 import desu.inugram.helpers.security.PasscodeHelper
 import desu.inugram.helpers.theme.M3MainTabsHelper
 import desu.inugram.helpers.theme.MainTabsV2Helper
+import desu.inugram.helpers.vibration.HapticFeedbackConstants
 import org.telegram.messenger.AndroidUtilities.dp
 import org.telegram.messenger.LocaleController
 import org.telegram.messenger.LocaleController.getString
@@ -308,6 +311,9 @@ object MainTabsHelper {
     @JvmStatic
     @SuppressLint("ClickableViewAccessibility")
     fun setupSearchTab(activity: MainTabsActivity, tabs: Array<GlassTabView>) {
+        tabs.getOrNull(MainTabsMenuConfig.Item.SETTINGS.index)?.let { settingsTab ->
+            LongPressDragMenuHelper.attach(settingsTab) { anchor -> openSettingsLongPressMenu(activity, anchor) }
+        }
         val tab = tabs.getOrNull(MainTabsMenuConfig.Item.SEARCH.index) ?: return
         tab.setOnTouchListener { _, event ->
             if (event.actionMasked == MotionEvent.ACTION_DOWN) {
@@ -320,6 +326,22 @@ object MainTabsHelper {
             openSavedMessages(activity)
             true
         }
+    }
+
+    @JvmStatic
+    fun openSettingsLongPressMenu(fragment: MainTabsActivity, button: View): ItemOptions? {
+        if (fragment.context == null || fragment.parentActivity == null) return null
+        button.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        val o = ItemOptions.makeOptions(fragment, button)
+        o.add(R.drawable.msg_retry, getString(R.string.InuRestartApp)) {
+            button.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+            fragment.parentActivity?.let { InuUtils.restartApp(it) }
+        }
+        o.setBlur(true)
+        o.translate(0f, -dp(4f).toFloat())
+        o.setGravity(Gravity.CENTER_HORIZONTAL)
+        o.setScrimViewBackground(createTabScrimBackground(button, fragment.getThemedColor(Theme.key_windowBackgroundWhite)))
+        return o
     }
 
     @JvmStatic

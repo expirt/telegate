@@ -174,17 +174,12 @@ class TgWsProxyService : Service() {
 
     private fun disableActiveTgWsProxyCleanly() {
         try {
-            val prefs = MessagesController.getGlobalMainSettings()
-            val wasEnabled = prefs.getBoolean("proxy_enabled", false)
-            val activeSettings = ProxySettings.fromSharedPreferences(prefs)
             val cfg = TgWsProxyConfig.load(this)
-            if (wasEnabled && activeSettings.address == cfg.bindIp && activeSettings.port == TgWsProxyBridge.getBoundPort()) {
-                prefs.edit().putBoolean("proxy_enabled", false).apply()
-                ConnectionsManager.setProxySettings(false, null)
-                AndroidUtilities.runOnUIThread {
-                    NotificationCenter.getGlobalInstance()
-                        .postNotificationName(NotificationCenter.proxySettingsChanged)
-                }
+            TgWsProxyHelper.purgeInjectedProxy(this, cfg.bindIp, TgWsProxyBridge.getBoundPort())
+            ConnectionsManager.setProxySettings(false, null)
+            AndroidUtilities.runOnUIThread {
+                NotificationCenter.getGlobalInstance()
+                    .postNotificationName(NotificationCenter.proxySettingsChanged)
             }
         } catch (t: Throwable) {
             FileLog.e("TgWsProxyService: failed to disable active proxy cleanly", t)

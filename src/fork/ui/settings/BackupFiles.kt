@@ -92,8 +92,8 @@ internal object BackupFiles {
     fun onResult(fragment: BaseFragment, request: Int, result: Int, data: Intent?) {
         if (request != REQUEST || result != Activity.RESULT_OK) return
         val uri = data?.data ?: return
-        if (desu.inugram.helpers.archive.AyuBackupHelper.isAyuOrZipUri(uri)) {
-            desu.inugram.helpers.archive.AyuBackupHelper.showImportModeDialog(fragment, uri)
+        if (desu.inugram.helpers.cloud.TelegatorDbSyncHelper.isTakeoutZip(uri)) {
+            desu.inugram.helpers.cloud.TelegatorDbSyncHelper.handlePickedUri(fragment, uri)
             return
         }
         val resolver = fragment.parentActivity?.contentResolver ?: return

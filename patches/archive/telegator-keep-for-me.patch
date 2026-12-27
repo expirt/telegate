@@ -1,0 +1,212 @@
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/AlertsCreator.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/AlertsCreator.java
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Components/AlertsCreator.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/AlertsCreator.java
+@@ -2643,6 +2643,8 @@
+         long selfUserId = UserConfig.getInstance(account).getClientUserId();
+ 
+         CheckBoxCell[] cell = new CheckBoxCell[1];
++        CheckBoxCell[] keepCell = new CheckBoxCell[1];
++        android.widget.LinearLayout[] checksContainer = new android.widget.LinearLayout[1];
+ 
+         TextView messageTextView = new TextView(context) {
+             @Override
+@@ -2662,7 +2664,9 @@
+             @Override
+             protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                 super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+-                if (cell[0] != null) {
++                if (checksContainer[0] != null) {
++                    setMeasuredDimension(getMeasuredWidth(), getMeasuredHeight() + checksContainer[0].getMeasuredHeight() + dp(7));
++                } else if (cell[0] != null) {
+                     setMeasuredDimension(getMeasuredWidth(), getMeasuredHeight() + cell[0].getMeasuredHeight() + dp(7));
+                 }
+             }
+@@ -2721,6 +2725,7 @@
+         }
+         boolean canDeleteInbox = !secret && user != null && canRevokeInbox && revokeTimeLimit == 0x7fffffff;
+         final boolean[] deleteForAll = new boolean[1];
++        final boolean[] keepForMe = new boolean[]{second && user != null && desu.inugram.helpers.archive.KeepForMeHelper.consumePendingDialog(account, user.id)};
+         boolean deleteChatForAll = false;
+ 
+         boolean lastMessageIsJoined = false;
+@@ -2759,7 +2764,25 @@
+             }
+             cell[0].setMultiline(true);
+             cell[0].setPadding(LocaleController.isRTL ? dp(16) : dp(8), dp(10), LocaleController.isRTL ? dp(8) : dp(16), dp(10));
+-            frameLayout.addView(cell[0], LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 48, Gravity.BOTTOM | Gravity.LEFT, 0, 0, 0, 0));
++            if (!deleteChatForAll && !secret && user != null) {
++                checksContainer[0] = new android.widget.LinearLayout(context);
++                checksContainer[0].setOrientation(android.widget.LinearLayout.VERTICAL);
++                checksContainer[0].addView(cell[0], LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
++                keepCell[0] = new CheckBoxCell(context, 1, resourcesProvider);
++                keepCell[0].setBackground(Theme.getSelectorDrawable(false));
++                keepCell[0].setText("Keep for me", "", keepForMe[0], false);
++                keepCell[0].setMultiline(true);
++                keepCell[0].setPadding(LocaleController.isRTL ? dp(16) : dp(8), dp(6), LocaleController.isRTL ? dp(8) : dp(16), dp(10));
++                keepCell[0].setVisibility(View.GONE);
++                keepCell[0].setOnClickListener(kv -> {
++                    keepForMe[0] = !keepForMe[0];
++                    keepCell[0].setChecked(keepForMe[0], true);
++                });
++                checksContainer[0].addView(keepCell[0], LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
++                frameLayout.addView(checksContainer[0], LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.BOTTOM | Gravity.LEFT, 0, 0, 0, 0));
++            } else {
++                frameLayout.addView(cell[0], LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 48, Gravity.BOTTOM | Gravity.LEFT, 0, 0, 0, 0));
++            }
+             final Runnable updateText = () -> {
+                 if (!deleteChatForAllFinal || !ChatObject.isChannel(chat)) return;
+ 
+@@ -2784,14 +2807,18 @@
+                 CheckBoxCell cell1 = (CheckBoxCell) v;
+                 deleteForAll[0] = !deleteForAll[0];
+                 cell1.setChecked(deleteForAll[0], true);
++                desu.inugram.helpers.archive.KeepForMeHelper.updateKeepVisibility(keepCell[0], deleteForAll[0], keepForMe);
++                if (checksContainer[0] != null) frameLayout.requestLayout();
+                 updateText.run();
+             });
+ 
+             if (forceDeleteForAll) {
+                 cell[0].setChecked(deleteForAll[0] = true, false);
++                desu.inugram.helpers.archive.KeepForMeHelper.updateKeepVisibility(keepCell[0], true, keepForMe);
+                 updateText.run();
+             } else if (deleteChatForAll ? desu.inugram.InuConfig.DELETE_FOR_BOTH_GROUPS.getValue() : desu.inugram.InuConfig.DELETE_FOR_BOTH_DMS.getValue()) {
+                 cell[0].setChecked(deleteForAll[0] = true, false);
++                desu.inugram.helpers.archive.KeepForMeHelper.updateKeepVisibility(keepCell[0], true, keepForMe);
+                 updateText.run();
+             }
+         }
+@@ -2907,9 +2934,13 @@
+                     createClearOrDeleteDialogAlert(fragment, clear, true, chat, user, false, checkDeleteForAll, deleteForAll[0], canDeleteHistory, onProcessRunnable, resourcesProvider);
+                     return;
+                 } else if (user != null && deleteForAll[0]) {
++                    final boolean tgKeepForMe = keepForMe[0];
+                     MessagesStorage.getInstance(fragment.getCurrentAccount()).getMessagesCount(user.id, (count) -> {
+                         if (count >= 50) {
++                            desu.inugram.helpers.archive.KeepForMeHelper.setPendingDialog(account, user.id, tgKeepForMe);
+                             createClearOrDeleteDialogAlert(fragment, clear, true, chat, user, false, checkDeleteForAll, deleteForAll[0], canDeleteHistory, onProcessRunnable, resourcesProvider);
++                        } else if (tgKeepForMe) {
++                            desu.inugram.helpers.archive.KeepForMeHelper.deleteDialogKeepForMe(fragment, account, user.id, clear);
+                         } else {
+                             if (onProcessRunnable != null) {
+                                 onProcessRunnable.run(deleteForAll[0]);
+@@ -2952,6 +2983,10 @@
+                     });
+                     return;
+                 }
++            }
++            if (user != null && !secret && (second || deleteForAll[0]) && keepForMe[0]) {
++                desu.inugram.helpers.archive.KeepForMeHelper.deleteDialogKeepForMe(fragment, account, user.id, clear);
++                return;
+             }
+             if (onProcessRunnable != null) {
+                 onProcessRunnable.run(second || deleteForAll[0]);
+@@ -7858,6 +7893,7 @@
+         }
+ 
+         final boolean[] deleteForAll = new boolean[1];
++        final boolean[] keepMsgForMe = new boolean[1];
+         boolean canRevokeInbox = user != null && MessagesController.getInstance(currentAccount).canRevokePmInbox;
+         int revokeTimeLimit;
+         if (user != null) {
+@@ -7991,7 +8027,8 @@
+                 return;
+             } else if (!hasNotOut && myMessagesCount > 0 && hasNonDiceMessages) {
+                 hasDeleteForAllCheck = true;
+-                FrameLayout frameLayout = new FrameLayout(activity);
++                android.widget.LinearLayout frameLayout = new android.widget.LinearLayout(activity);
++                frameLayout.setOrientation(android.widget.LinearLayout.VERTICAL);
+                 CheckBoxCell cell = new CheckBoxCell(activity, 1, resourcesProvider);
+                 cell.setBackgroundDrawable(Theme.getSelectorDrawable(false));
+                 if (chat != null && hasNotOut) {
+@@ -8000,14 +8037,26 @@
+                     cell.setText(LocaleController.getString(R.string.DeleteMessagesOption), "", false, false);
+                 }
+                 cell.setPadding(LocaleController.isRTL ? dp(16) : dp(8), 0, LocaleController.isRTL ? dp(8) : dp(16), 0);
+-                frameLayout.addView(cell, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 48, Gravity.TOP | Gravity.LEFT, 0, 0, 0, 0));
++                frameLayout.addView(cell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48));
++                CheckBoxCell keepMsgCell = new CheckBoxCell(activity, 1, resourcesProvider);
++                keepMsgCell.setBackgroundDrawable(Theme.getSelectorDrawable(false));
++                keepMsgCell.setText("Keep for me", "", false, false);
++                keepMsgCell.setPadding(LocaleController.isRTL ? dp(16) : dp(8), 0, LocaleController.isRTL ? dp(8) : dp(16), 0);
++                keepMsgCell.setVisibility(View.GONE);
++                keepMsgCell.setOnClickListener(kv -> {
++                    keepMsgForMe[0] = !keepMsgForMe[0];
++                    keepMsgCell.setChecked(keepMsgForMe[0], true);
++                });
++                frameLayout.addView(keepMsgCell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48));
+                 cell.setOnClickListener(v -> {
+                     CheckBoxCell cell12 = (CheckBoxCell) v;
+                     deleteForAll[0] = !deleteForAll[0];
+                     cell12.setChecked(deleteForAll[0], true);
++                    desu.inugram.helpers.archive.KeepForMeHelper.updateKeepVisibility(keepMsgCell, deleteForAll[0], keepMsgForMe);
+                 });
+                 if (desu.inugram.InuConfig.DELETE_FOR_BOTH_MESSAGES.getValue()) {
+                     cell.setChecked(deleteForAll[0] = true, false);
++                    desu.inugram.helpers.archive.KeepForMeHelper.updateKeepVisibility(keepMsgCell, true, keepMsgForMe);
+                 }
+                 builder.setView(frameLayout);
+                 builder.setCustomViewOffset(9);
+@@ -8051,7 +8100,8 @@
+             }
+             if (myMessagesCount > 0 && hasNonDiceMessages && (user == null || !UserObject.isDeleted(user))) {
+                 hasDeleteForAllCheck = true;
+-                FrameLayout frameLayout = new FrameLayout(activity);
++                android.widget.LinearLayout frameLayout = new android.widget.LinearLayout(activity);
++                frameLayout.setOrientation(android.widget.LinearLayout.VERTICAL);
+                 CheckBoxCell cell = new CheckBoxCell(activity, 1, resourcesProvider);
+                 cell.setBackgroundDrawable(Theme.getSelectorDrawable(false));
+                 if (canDeleteInbox) {
+@@ -8062,14 +8112,26 @@
+                     cell.setText(LocaleController.getString(R.string.DeleteMessagesOption), "", false, false);
+                 }
+                 cell.setPadding(LocaleController.isRTL ? dp(16) : dp(8), 0, LocaleController.isRTL ? dp(8) : dp(16), 0);
+-                frameLayout.addView(cell, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 48, Gravity.TOP | Gravity.LEFT, 0, 0, 0, 0));
++                frameLayout.addView(cell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48));
++                CheckBoxCell keepMsgCell = new CheckBoxCell(activity, 1, resourcesProvider);
++                keepMsgCell.setBackgroundDrawable(Theme.getSelectorDrawable(false));
++                keepMsgCell.setText("Keep for me", "", false, false);
++                keepMsgCell.setPadding(LocaleController.isRTL ? dp(16) : dp(8), 0, LocaleController.isRTL ? dp(8) : dp(16), 0);
++                keepMsgCell.setVisibility(View.GONE);
++                keepMsgCell.setOnClickListener(kv -> {
++                    keepMsgForMe[0] = !keepMsgForMe[0];
++                    keepMsgCell.setChecked(keepMsgForMe[0], true);
++                });
++                frameLayout.addView(keepMsgCell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48));
+                 cell.setOnClickListener(v -> {
+                     CheckBoxCell cell1 = (CheckBoxCell) v;
+                     deleteForAll[0] = !deleteForAll[0];
+                     cell1.setChecked(deleteForAll[0], true);
++                    desu.inugram.helpers.archive.KeepForMeHelper.updateKeepVisibility(keepMsgCell, deleteForAll[0], keepMsgForMe);
+                 });
+                 if (desu.inugram.InuConfig.DELETE_FOR_BOTH_MESSAGES.getValue()) {
+                     cell.setChecked(deleteForAll[0] = true, false);
++                    desu.inugram.helpers.archive.KeepForMeHelper.updateKeepVisibility(keepMsgCell, true, keepMsgForMe);
+                 }
+                 builder.setView(frameLayout);
+                 builder.setCustomViewOffset(9);
+@@ -8117,7 +8179,11 @@
+                     thisDialogId = mergeDialogId;
+                 }
+                 if (!ids.isEmpty()) {
+-                    MessagesController.getInstance(currentAccount).deleteMessagesFromUser(ids, random_ids, encryptedChat, thisDialogId, topicId, deleteForAll[0], mode);
++                    if (deleteForAll[0] && keepMsgForMe[0]) {
++                        desu.inugram.helpers.archive.KeepForMeHelper.deleteMessagesKeepForMe(currentAccount, ids, random_ids, encryptedChat, thisDialogId, topicId, mode);
++                    } else {
++                        MessagesController.getInstance(currentAccount).deleteMessagesFromUser(ids, random_ids, encryptedChat, thisDialogId, topicId, deleteForAll[0], mode);
++                    }
+                 }
+                 for (MessageObject msg: ephemeralMessages) {
+                     MessagesController.getInstance(currentAccount).deleteEphemeralMessage(thisDialogId, topicId, msg);
+@@ -8138,7 +8204,11 @@
+                             }
+                         }
+                     }
+-                    MessagesController.getInstance(currentAccount).deleteMessagesFromUser(ids, random_ids, encryptedChat, (a == 1 && mergeDialogId != 0) ? mergeDialogId : thisDialogId, topicId, deleteForAll[0], mode);
++                    if (deleteForAll[0] && keepMsgForMe[0]) {
++                        desu.inugram.helpers.archive.KeepForMeHelper.deleteMessagesKeepForMe(currentAccount, ids, random_ids, encryptedChat, (a == 1 && mergeDialogId != 0) ? mergeDialogId : thisDialogId, topicId, mode);
++                    } else {
++                        MessagesController.getInstance(currentAccount).deleteMessagesFromUser(ids, random_ids, encryptedChat, (a == 1 && mergeDialogId != 0) ? mergeDialogId : thisDialogId, topicId, deleteForAll[0], mode);
++                    }
+                     selectedMessages[a].clear();
+                 }
+             }

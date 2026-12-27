@@ -414,5 +414,16 @@ internal object InterfaceSchemas {
                 onChange = { page, _ -> page.showRestart() },
             )
         }
+        section {
+            collapsible(
+                slug = "side-menu-elements",
+                titleRes = R.string.TelegatorMenuElements,
+                childEntries = DrawerElementsGroup.childEntries,
+                summary = DrawerElementsGroup::summary,
+                fillChildren = DrawerElementsGroup::fillChildren,
+                onChildClick = DrawerElementsGroup::onChildClick,
+                containsId = DrawerElementsGroup::containsId,
+            )
+        }
     }
 }

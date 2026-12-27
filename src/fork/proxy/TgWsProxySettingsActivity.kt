@@ -239,7 +239,7 @@ class TgWsProxySettingsActivity : BaseFragment() {
                 TgWsProxyHelper.setAutoStartEnabled(appCtx, false)
                 TgWsProxyBridge.stop(appCtx)
                 AndroidUtilities.runOnUIThread {
-                    MessagesController.getGlobalMainSettings().edit().putBoolean("proxy_enabled", false).apply()
+                    TgWsProxyHelper.purgeInjectedProxy(appCtx, config.bindIp, TgWsProxyBridge.getBoundPort())
                     ConnectionsManager.setProxySettings(false, null)
                     NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.proxySettingsChanged)
                     adapter.notifyDataSetChanged()

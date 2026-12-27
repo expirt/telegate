@@ -38,6 +38,7 @@ object DeletedMessagesHelper {
     @JvmStatic
     fun shouldArchive(account: Int, dialogId: Long, message: TLRPC.Message?): Boolean {
         if (message == null || !hasValidId(dialogId, message.id)) return false
+        if (KeepForMeHelper.isForced(account, dialogId, message.id)) return hasPreservableData(message.message, message)
         if (BurnHelper.isBurned(account, dialogId, message.id)) return hasPreservableData(message.message, message)
         if (!isSaveDeletedEnabled()) return false
         if (!hasPreservableData(message.message, message)) return false
@@ -72,9 +73,9 @@ object DeletedMessagesHelper {
     // entiny: with save-deleted on the row stays in messages_v2; this decision keeps or drops it
     @JvmStatic
     fun filterInChat(account: Int, dialogId: Long, ids: ArrayList<Int>, userInitiated: Boolean, remoteSecretDelete: Boolean, lookup: (Int) -> MessageObject?): ArrayList<Int>? {
-        if (ids.isEmpty() || !userInitiated && !isSaveDeletedEnabled() && !BurnHelper.anyBurned(account, dialogId, ids)) return null
+        if (ids.isEmpty() || !userInitiated && !isSaveDeletedEnabled() && !BurnHelper.anyBurned(account, dialogId, ids) && !KeepForMeHelper.anyForced(account, dialogId, ids)) return null
         if (userInitiated) {
-            synchronized(ArchiveCache.cacheLock) { for (id in ids) { ArchiveCache.forgetKept(account, dialogId, id); BurnHelper.forget(account, dialogId, id) } }
+            synchronized(ArchiveCache.cacheLock) { for (id in ids) { ArchiveCache.forgetKept(account, dialogId, id); BurnHelper.forget(account, dialogId, id); KeepForMeHelper.forget(account, dialogId, id) } }
             return null
         }
         ArchiveCache.ensureAccountLoaded(account)
@@ -100,6 +101,7 @@ object DeletedMessagesHelper {
 
     @JvmStatic
     fun isKept(account: Int, dialogId: Long, msgId: Int): Boolean {
+        if (KeepForMeHelper.isForced(account, dialogId, msgId)) return true
         if (BurnHelper.isBurned(account, dialogId, msgId)) return true
         if (!isSaveDeletedEnabled() && !InuConfig.SAVE_TIMED_MESSAGES.value && !InuConfig.SAVE_SELF_DESTRUCT_TEXT.value) return false
         ArchiveCache.ensureAccountLoaded(account)
@@ -124,8 +126,9 @@ object DeletedMessagesHelper {
             if (previews[i].get() === msg) return true
         }
         if (BurnHelper.isBurned(msg.currentAccount, msg.getDialogId(), msg.id)) return true
-        if (!isSaveDeletedEnabled()) return false
         if (EditHistoryHelper.isHistoryPreview(msg)) return false
+        if (KeepForMeHelper.isForced(msg.currentAccount, msg.getDialogId(), msg.id)) return true
+        if (!isSaveDeletedEnabled()) return false
         return isKept(msg.currentAccount, msg.getDialogId(), msg.id)
     }
 
