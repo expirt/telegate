@@ -95,7 +95,7 @@ object TgWsProxyHelper {
                     .apply()
             }
             val list = org.telegram.messenger.SharedConfig.proxyList
-            val stale = list.filter { it.address == host && (port == 0 || it.port == port) }
+            val stale = list.filter { it.settings.address == host && (port == 0 || it.settings.port == port) }
             if (stale.isNotEmpty()) {
                 for (p in stale) org.telegram.messenger.SharedConfig.deleteProxy(p)
             }
@@ -109,28 +109,17 @@ object TgWsProxyHelper {
         // Keep TG WS Proxy purely in-memory so it never pollutes Telegram's proxy server list
         purgeInjectedProxy(appCtx, host, port)
         val settings = buildMtprotoSettings(host, port, secret)
-        if (settings != null) {
-            ConnectionsManager.setProxySettings(true, settings)
-        }
+        ConnectionsManager.setProxySettings(true, settings)
     }
 
     private fun buildMtprotoSettings(
         host: String,
         port: Int,
         secret: String,
-    ): ProxySettings? {
-        runCatching {
-            val c = ProxySettings::class.java.getConstructor(
-                String::class.java, Int::class.javaPrimitiveType,
-                String::class.java, String::class.java, String::class.java,
-            )
-            return c.newInstance(host, port, "", "", secret)
-        }
-        return runCatching {
-            val c = ProxySettings::class.java.getConstructor(
-                String::class.java, Int::class.javaPrimitiveType, String::class.java,
-            )
-            c.newInstance(host, port, secret)
-        }.getOrNull()
-    }
+    ): ProxySettings = ProxySettings.builder()
+        .setType(ProxySettings.Type.MTPROTO)
+        .setAddress(host)
+        .setPort(port)
+        .setSecret(secret)
+        .build()
 }
