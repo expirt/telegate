@@ -562,6 +562,7 @@
     <string name="TelegatorDbSyncMediaFiles">Files</string>
     <string name="TelegatorDbSyncMediaStickers">Stickers</string>
     <string name="TelegatorDbSyncStart">Start database sync</string>
+    <string name="TelegatorDbBackupVault">Backup vault channel</string>
     <string name="InuSlopBlockedAvatars">Blocked avatars</string>
     <string name="InuCodeBlock">Code block</string>
     <string name="InuCodeLanguage">Code language</string>

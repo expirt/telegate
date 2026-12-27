@@ -120,6 +120,49 @@ object TelegatorDbSyncHelper {
             ?.apply()
     }
 
+    fun getVaultDialogId(): Long =
+        ApplicationLoader.applicationContext
+            ?.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+            ?.getLong("vault_dialog_id", 0L) ?: 0L
+
+    fun getVaultTitle(): String =
+        ApplicationLoader.applicationContext
+            ?.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+            ?.getString("vault_title", "") ?: ""
+
+    fun setVaultChannel(dialogId: Long, title: String) {
+        ApplicationLoader.applicationContext
+            ?.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+            ?.edit()
+            ?.putLong("vault_dialog_id", dialogId)
+            ?.putString("vault_title", title)
+            ?.apply()
+    }
+
+    fun pickVaultChannel(fragment: BaseFragment, onPicked: (Long, String) -> Unit) {
+        val args = android.os.Bundle().apply {
+            putBoolean("onlySelect", true)
+            putInt("dialogsType", org.telegram.ui.DialogsActivity.DIALOGS_TYPE_FORWARD)
+            putBoolean("canSelectTopics", false)
+            putBoolean("allowSwitchAccount", false)
+        }
+        val picker = org.telegram.ui.DialogsActivity(args)
+        picker.setDelegate { dlgFragment, dids, _, _, _, _, _, _ ->
+            val key = dids.firstOrNull() ?: return@setDelegate false
+            val did = key.dialogId
+            val mc = MessagesController.getInstance(fragment.currentAccount)
+            val title = when {
+                did < 0 -> mc.getChat(-did)?.title ?: "Channel $did"
+                else -> mc.getUser(did)?.let { org.telegram.messenger.UserObject.getUserName(it) } ?: "Chat $did"
+            }
+            setVaultChannel(did, title)
+            dlgFragment.finishFragment()
+            onPicked(did, title)
+            true
+        }
+        fragment.presentFragment(picker)
+    }
+
     private const val TAKEOUT_FORMAT = "telegator-takeout-v1"
     private const val ENTRY_META = "meta.json"
     private const val ENTRY_ARCHIVE_DB = "archive.db"
@@ -143,6 +186,7 @@ object TelegatorDbSyncHelper {
         val edited: Int,
         val tag: String?,
         val size: Long,
+        val dialogId: Long = 0L,
     )
 
     data class RestoreResult(
@@ -183,6 +227,7 @@ object TelegatorDbSyncHelper {
                 edited = o.optInt("ed", 0),
                 tag = o.optString("tag", "").takeIf { it.isNotEmpty() },
                 size = o.optLong("size", 0L),
+                dialogId = o.optLong("did", 0L),
             )
         }.getOrNull()
     }
@@ -242,13 +287,66 @@ object TelegatorDbSyncHelper {
                 }
             }
 
-            // Never fall back to Saved Messages — keep hidden CloudStorage strict
-            zipFile.delete()
-            val sizeMb = String.format(Locale.US, "%.1f MB", fileSize / 1048576.0)
-            val capMb = String.format(Locale.US, "%.1f MB", maxRawBytes / 1048576.0)
+            // Larger than Bot CloudStorage (~2.8 MB zip): upload to user's selected Backup vault channel (never Saved Messages)
+            val vaultId = getVaultDialogId()
+            if (vaultId == 0L) {
+                zipFile.delete()
+                val sizeMb = String.format(Locale.US, "%.1f MB", fileSize / 1048576.0)
+                val capMb = String.format(Locale.US, "%.1f MB", maxRawBytes / 1048576.0)
+                AndroidUtilities.runOnUIThread {
+                    runCatching { if (progress.isShowing) progress.dismiss() }
+                    onDone(false, "Database ($sizeMb) exceeds CloudStorage (~$capMb). Select a Backup vault channel or use Takeout.")
+                }
+                return@postRunnable
+            }
+            val tag = "tgdb_$syncId"
+            val vaultName = getVaultTitle().ifEmpty { "vault channel" }
             AndroidUtilities.runOnUIThread {
-                runCatching { if (progress.isShowing) progress.dismiss() }
-                onDone(false, "Database ($sizeMb) exceeds hidden CloudStorage limit (~$capMb). Uncheck media or use Takeout.")
+                val account = session.account
+                SendMessagesHelper.prepareSendingDocument(
+                    AccountInstance.getInstance(account),
+                    zipFile.absolutePath, zipFile.absolutePath,
+                    null, "#telegator_db_sync #$tag", "application/zip", vaultId,
+                    null, null, null, null, null,
+                    true, 0, null, null, false,
+                )
+                val manifest = JSONObject()
+                    .put("mode", "vault")
+                    .put("did", vaultId)
+                    .put("id", syncId)
+                    .put("tag", tag)
+                    .put("ts", now)
+                    .put("size", fileSize)
+                    .put("del", delCount)
+                    .put("ed", editCount)
+                    .toString()
+                val op = CloudSettingsHelper.CloudOp(session)
+                CloudStorageHelper.getItem(op, DB_MANIFEST_KEY) { prevRaw, _ ->
+                    CloudStorageHelper.setItem(op, DB_MANIFEST_KEY, manifest) { _, err ->
+                        if (err != null) {
+                            op.finish()
+                            runCatching { if (progress.isShowing) progress.dismiss() }
+                            onDone(false, err)
+                            return@setItem
+                        }
+                        CloudStorageHelper.setItem(op, DB_UPDATED_AT_KEY, now.toString()) { _, _ ->
+                            val prev = parseManifest(prevRaw)
+                            if (prev != null && prev.mode == "cloud" && prev.chunks > 0) {
+                                removeChunks(op, "$DB_CHUNK_PREFIX${prev.syncId}_", prev.chunks)
+                            } else {
+                                op.finish()
+                            }
+                            runCatching { if (progress.isShowing) progress.dismiss() }
+                            if (!fragment.isFinished) {
+                                val mb = String.format(Locale.US, "%.1f MB", fileSize / 1048576.0)
+                                BulletinFactory.of(fragment).createSimpleBulletin(
+                                    R.raw.done, "Uploading database ($mb) to $vaultName"
+                                ).show()
+                            }
+                            onDone(true, null)
+                        }
+                    }
+                }
             }
         }
     }
@@ -346,10 +444,18 @@ object TelegatorDbSyncHelper {
         val progress = AlertDialog(activity, AlertDialog.ALERT_TYPE_SPINNER, fragment.resourceProvider)
         progress.setCanCancel(false)
         progress.show()
-        if (meta.mode == "saved" && !meta.tag.isNullOrEmpty()) {
+        if ((meta.mode == "vault" || meta.mode == "saved") && !meta.tag.isNullOrEmpty()) {
             val account = session.account
+            val mc = MessagesController.getInstance(account)
+            val targetDid = if (meta.mode == "vault" && meta.dialogId != 0L) meta.dialogId else getVaultDialogId()
+            val inputPeer = if (meta.mode == "vault" && targetDid != 0L) mc.getInputPeer(targetDid) else TLRPC.TL_inputPeerSelf()
+            if (inputPeer == null) {
+                runCatching { if (progress.isShowing) progress.dismiss() }
+                onDone(false, "Vault channel not accessible — pick it again in Backup & reset")
+                return
+            }
             val req = TLRPC.TL_messages_search().apply {
-                peer = TLRPC.TL_inputPeerSelf()
+                peer = inputPeer
                 q = meta.tag
                 filter = TLRPC.TL_inputMessagesFilterDocument()
                 limit = 5
@@ -361,7 +467,8 @@ object TelegatorDbSyncHelper {
                     val doc = target?.media?.document
                     if (err != null || target == null || doc == null) {
                         runCatching { if (progress.isShowing) progress.dismiss() }
-                        onDone(false, err?.text ?: "Backup message ${meta.tag} not found in Saved Messages")
+                        val where = if (meta.mode == "vault") getVaultTitle().ifEmpty { "vault channel" } else "Saved Messages"
+                        onDone(false, err?.text ?: "Backup message ${meta.tag} not found in $where")
                         return@runOnUIThread
                     }
                     val loader = FileLoader.getInstance(account)

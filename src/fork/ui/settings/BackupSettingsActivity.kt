@@ -231,6 +231,15 @@ class BackupSettingsActivity : SettingsPageActivity(), NotificationCenter.Notifi
                 ).setEnabled(syncAccount >= 0 && !loading)
             )
         }
+        val vaultTitle = TelegatorDbSyncHelper.getVaultTitle().ifEmpty { "Not set" }
+        items.add(
+            UItem.asButton(
+                BUTTON_DB_VAULT,
+                R.drawable.msg_channel,
+                LocaleController.getString(R.string.TelegatorDbBackupVault),
+                vaultTitle,
+            )
+        )
         items.add(
             UItem.asButton(
                 BUTTON_DB_TAKEOUT,
@@ -289,6 +298,10 @@ class BackupSettingsActivity : SettingsPageActivity(), NotificationCenter.Notifi
             BUTTON_EXPORT -> BackupFiles.export(this)
             BUTTON_RESTORE_FILE -> TelegatorDbSyncHelper.pickRestoreFile(this)
             BUTTON_DB_TAKEOUT -> TelegatorDbSyncHelper.exportTakeout(this)
+            BUTTON_DB_VAULT -> TelegatorDbSyncHelper.pickVaultChannel(this) { _, title ->
+                BulletinFactory.of(this).createSimpleBulletin(R.raw.done, "Backup vault set to $title").show()
+                refreshList()
+            }
             BUTTON_RESET -> confirmReset()
             BUTTON_SYNC_NOW -> onSyncClick()
             BUTTON_SYNC_DATABASE -> onSyncDatabaseClick()
@@ -484,10 +497,15 @@ class BackupSettingsActivity : SettingsPageActivity(), NotificationCenter.Notifi
         val activity = parentActivity ?: return
         val session = currentValidSession() ?: return
         val mb = if (meta.size > 0) String.format(Locale.US, " · %.1f MB", meta.size / 1048576.0) else ""
+        val sourceLabel = when (meta.mode) {
+            "vault" -> TelegatorDbSyncHelper.getVaultTitle().ifEmpty { "Backup vault channel" }
+            "saved" -> "Saved Messages"
+            else -> "CloudStorage"
+        }
         showDialog(
             AlertDialog.Builder(activity, resourceProvider)
                 .setTitle("Restore Database from Cloud")
-                .setMessage("${meta.deleted} deleted, ${meta.edited} edited$mb\nSource: ${if (meta.mode == "saved") "Saved Messages" else "CloudStorage"}")
+                .setMessage("${meta.deleted} deleted, ${meta.edited} edited$mb\nSource: $sourceLabel")
                 .setPositiveButton("Merge") { _, _ -> runRestoreDbFromCloud(session, meta, replace = false, alsoSettings = alsoSettings) }
                 .setNeutralButton("Replace") { _, _ -> runRestoreDbFromCloud(session, meta, replace = true, alsoSettings = alsoSettings) }
                 .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
@@ -604,6 +622,7 @@ class BackupSettingsActivity : SettingsPageActivity(), NotificationCenter.Notifi
         private val CHECK_MEDIA_FILES = InuUtils.generateId()
         private val CHECK_MEDIA_STICKERS = InuUtils.generateId()
         private val BUTTON_DB_TAKEOUT = InuUtils.generateId()
+        private val BUTTON_DB_VAULT = InuUtils.generateId()
         private val BUTTON_RESTORE = InuUtils.generateId()
         private val BUTTON_RESTORE_FILE = InuUtils.generateId()
         private val BUTTON_DELETE = InuUtils.generateId()
@@ -626,6 +645,7 @@ class BackupSettingsActivity : SettingsPageActivity(), NotificationCenter.Notifi
                 SearchRegistry.Entry("db-sync-voice", R.string.TelegatorDbSyncMediaVoices, CHECK_MEDIA_VOICES),
                 SearchRegistry.Entry("db-sync-files", R.string.TelegatorDbSyncMediaFiles, CHECK_MEDIA_FILES),
                 SearchRegistry.Entry("db-sync-stickers", R.string.TelegatorDbSyncMediaStickers, CHECK_MEDIA_STICKERS),
+                SearchRegistry.Entry("db-backup-vault", R.string.TelegatorDbBackupVault, BUTTON_DB_VAULT),
                 SearchRegistry.Entry("db-takeout", R.string.TelegatorDbTakeout, BUTTON_DB_TAKEOUT),
                 SearchRegistry.Entry("cloud-restore", R.string.InuCloudRestore, BUTTON_RESTORE),
                 SearchRegistry.Entry("restore-from-file", R.string.TelegatorRestoreFromFile, BUTTON_RESTORE_FILE),
