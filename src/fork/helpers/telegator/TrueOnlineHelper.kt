@@ -8,6 +8,7 @@ import org.telegram.messenger.MessagesController
 import org.telegram.messenger.R
 import org.telegram.tgnet.ConnectionsManager
 import org.telegram.tgnet.TLRPC
+import org.telegram.tgnet.tl.TL_account
 import org.telegram.ui.ActionBar.BaseFragment
 import org.telegram.ui.Components.BulletinFactory
 
@@ -84,11 +85,11 @@ object TrueOnlineHelper {
         val user = mc.getUser(userId) ?: return onDone(false)
         val inputUser = mc.getInputUser(user) ?: return onDone(false)
         val cm = ConnectionsManager.getInstance(account)
-        val getReq = TLRPC.TL_account_getPrivacy().apply {
+        val getReq = TL_account.getPrivacy().apply {
             key = TLRPC.TL_inputPrivacyKeyStatusTimestamp()
         }
         cm.sendRequest(getReq) { res, err ->
-            if (err != null || res !is TLRPC.TL_account_privacyRules) {
+            if (err != null || res !is TL_account.privacyRules) {
                 onDone(false)
                 return@sendRequest
             }
@@ -131,7 +132,7 @@ object TrueOnlineHelper {
                 }
                 allowRule.users.add(inputUser)
             }
-            val setReq = TLRPC.TL_account_setPrivacy().apply {
+            val setReq = TL_account.setPrivacy().apply {
                 key = TLRPC.TL_inputPrivacyKeyStatusTimestamp()
                 rules = newRules
             }
