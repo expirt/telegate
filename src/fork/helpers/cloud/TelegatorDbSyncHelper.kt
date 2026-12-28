@@ -187,6 +187,7 @@ object TelegatorDbSyncHelper {
         val tag: String?,
         val size: Long,
         val dialogId: Long = 0L,
+        val msgId: Int = 0,
     )
 
     data class RestoreResult(
@@ -228,6 +229,7 @@ object TelegatorDbSyncHelper {
                 tag = o.optString("tag", "").takeIf { it.isNotEmpty() },
                 size = o.optLong("size", 0L),
                 dialogId = o.optLong("did", 0L),
+                msgId = o.optInt("mid", 0),
             )
         }.getOrNull()
     }
@@ -303,6 +305,70 @@ object TelegatorDbSyncHelper {
             val vaultName = getVaultTitle().ifEmpty { "vault channel" }
             AndroidUtilities.runOnUIThread {
                 val account = session.account
+                val nc = NotificationCenter.getInstance(account)
+                var finished = false
+                lateinit var observer: NotificationCenter.NotificationCenterDelegate
+                val commitManifest = { serverMsgId: Int ->
+                    if (!finished) {
+                        finished = true
+                        nc.removeObserver(observer, NotificationCenter.messageReceivedByServer)
+                        val manifest = JSONObject()
+                            .put("mode", "vault")
+                            .put("did", vaultId)
+                            .put("mid", serverMsgId)
+                            .put("id", syncId)
+                            .put("tag", tag)
+                            .put("ts", now)
+                            .put("size", fileSize)
+                            .put("del", delCount)
+                            .put("ed", editCount)
+                            .toString()
+                        val op = CloudSettingsHelper.CloudOp(session)
+                        CloudStorageHelper.getItem(op, DB_MANIFEST_KEY) { prevRaw, _ ->
+                            CloudStorageHelper.setItem(op, DB_MANIFEST_KEY, manifest) { _, err ->
+                                if (err != null) {
+                                    op.finish()
+                                    runCatching { if (progress.isShowing) progress.dismiss() }
+                                    onDone(false, err)
+                                    return@setItem
+                                }
+                                CloudStorageHelper.setItem(op, DB_UPDATED_AT_KEY, now.toString()) { _, _ ->
+                                    val prev = parseManifest(prevRaw)
+                                    if (prev != null && prev.mode == "cloud" && prev.chunks > 0) {
+                                        removeChunks(op, "$DB_CHUNK_PREFIX${prev.syncId}_", prev.chunks)
+                                    } else {
+                                        op.finish()
+                                    }
+                                    runCatching { if (progress.isShowing) progress.dismiss() }
+                                    if (!fragment.isFinished) {
+                                        val mb = String.format(Locale.US, "%.1f MB", fileSize / 1048576.0)
+                                        BulletinFactory.of(fragment).createSimpleBulletin(
+                                            R.raw.done, "Database ($mb) synced to $vaultName"
+                                        ).show()
+                                    }
+                                    onDone(true, null)
+                                }
+                            }
+                        }
+                    }
+                }
+                observer = NotificationCenter.NotificationCenterDelegate { id, _, args ->
+                    if (id == NotificationCenter.messageReceivedByServer && args.size >= 3) {
+                        val newId = args[1] as? Int ?: 0
+                        val msg = args[2] as? TLRPC.Message ?: return@NotificationCenterDelegate
+                        if (newId > 0 && msg.message?.contains(tag) == true) {
+                            commitManifest(newId)
+                        }
+                    }
+                }
+                nc.addObserver(observer, NotificationCenter.messageReceivedByServer)
+                val mb = String.format(Locale.US, "%.1f MB", fileSize / 1048576.0)
+                if (!fragment.isFinished) {
+                    BulletinFactory.of(fragment).createSimpleBulletin(
+                        R.raw.info, "Uploading database ($mb) to $vaultName…"
+                    ).show()
+                }
+                desu.inugram.helpers.media.DocumentRenameHelper.suppressPath(zipFile.absolutePath)
                 SendMessagesHelper.prepareSendingDocument(
                     AccountInstance.getInstance(account),
                     zipFile.absolutePath, zipFile.absolutePath,
@@ -310,43 +376,6 @@ object TelegatorDbSyncHelper {
                     null, null, null, null, null,
                     true, 0, null, null, false,
                 )
-                val manifest = JSONObject()
-                    .put("mode", "vault")
-                    .put("did", vaultId)
-                    .put("id", syncId)
-                    .put("tag", tag)
-                    .put("ts", now)
-                    .put("size", fileSize)
-                    .put("del", delCount)
-                    .put("ed", editCount)
-                    .toString()
-                val op = CloudSettingsHelper.CloudOp(session)
-                CloudStorageHelper.getItem(op, DB_MANIFEST_KEY) { prevRaw, _ ->
-                    CloudStorageHelper.setItem(op, DB_MANIFEST_KEY, manifest) { _, err ->
-                        if (err != null) {
-                            op.finish()
-                            runCatching { if (progress.isShowing) progress.dismiss() }
-                            onDone(false, err)
-                            return@setItem
-                        }
-                        CloudStorageHelper.setItem(op, DB_UPDATED_AT_KEY, now.toString()) { _, _ ->
-                            val prev = parseManifest(prevRaw)
-                            if (prev != null && prev.mode == "cloud" && prev.chunks > 0) {
-                                removeChunks(op, "$DB_CHUNK_PREFIX${prev.syncId}_", prev.chunks)
-                            } else {
-                                op.finish()
-                            }
-                            runCatching { if (progress.isShowing) progress.dismiss() }
-                            if (!fragment.isFinished) {
-                                val mb = String.format(Locale.US, "%.1f MB", fileSize / 1048576.0)
-                                BulletinFactory.of(fragment).createSimpleBulletin(
-                                    R.raw.done, "Uploading database ($mb) to $vaultName"
-                                ).show()
-                            }
-                            onDone(true, null)
-                        }
-                    }
-                }
             }
         }
     }
@@ -454,55 +483,112 @@ object TelegatorDbSyncHelper {
                 onDone(false, "Vault channel not accessible — pick it again in Backup & reset")
                 return
             }
-            val req = TLRPC.TL_messages_search().apply {
-                peer = inputPeer
-                q = meta.tag
-                filter = TLRPC.TL_inputMessagesFilterDocument()
-                limit = 5
-            }
-            ConnectionsManager.getInstance(account).sendRequest(req) { res, err ->
-                AndroidUtilities.runOnUIThread {
-                    val msgs = (res as? TLRPC.messages_Messages)?.messages
-                    val target = msgs?.firstOrNull { m -> m.media?.document != null && m.message?.contains(meta.tag) == true }
-                    val doc = target?.media?.document
-                    if (err != null || target == null || doc == null) {
-                        runCatching { if (progress.isShowing) progress.dismiss() }
-                        val where = if (meta.mode == "vault") getVaultTitle().ifEmpty { "vault channel" } else "Saved Messages"
-                        onDone(false, err?.text ?: "Backup message ${meta.tag} not found in $where")
-                        return@runOnUIThread
-                    }
+            val where = if (meta.mode == "vault") getVaultTitle().ifEmpty { "vault channel" } else "Saved Messages"
+            val tag = meta.tag
+
+            val downloadAndImport = { target: TLRPC.Message ->
+                val doc = target.media?.document
+                if (doc == null) {
+                    runCatching { if (progress.isShowing) progress.dismiss() }
+                    onDone(false, "Backup message $tag in $where has no document")
+                } else {
                     val loader = FileLoader.getInstance(account)
                     val existing = loader.getPathToAttach(doc, true)
                     if (existing != null && existing.isFile && existing.length() > 0) {
                         importFileAsync(fragment, account, existing, replace, progress, deleteAfter = false, onDone = onDone)
-                        return@runOnUIThread
-                    }
-                    val fileName = FileLoader.getAttachFileName(doc)
-                    val nc = NotificationCenter.getInstance(account)
-                    val observer = object : NotificationCenter.NotificationCenterDelegate {
-                        override fun didReceivedNotification(id: Int, acc: Int, vararg args: Any?) {
-                            if (id == NotificationCenter.fileLoaded && args.isNotEmpty() && args[0] == fileName) {
-                                nc.removeObserver(this, NotificationCenter.fileLoaded)
-                                nc.removeObserver(this, NotificationCenter.fileLoadFailed)
-                                val path = args.getOrNull(1) as? File ?: loader.getPathToAttach(doc, true)
-                                if (path != null && path.isFile) {
-                                    importFileAsync(fragment, account, path, replace, progress, deleteAfter = false, onDone = onDone)
-                                } else {
+                    } else {
+                        val fileName = FileLoader.getAttachFileName(doc)
+                        val nc = NotificationCenter.getInstance(account)
+                        val observer = object : NotificationCenter.NotificationCenterDelegate {
+                            override fun didReceivedNotification(id: Int, acc: Int, vararg args: Any?) {
+                                if (id == NotificationCenter.fileLoaded && args.isNotEmpty() && args[0] == fileName) {
+                                    nc.removeObserver(this, NotificationCenter.fileLoaded)
+                                    nc.removeObserver(this, NotificationCenter.fileLoadFailed)
+                                    val path = args.getOrNull(1) as? File ?: loader.getPathToAttach(doc, true)
+                                    if (path != null && path.isFile) {
+                                        importFileAsync(fragment, account, path, replace, progress, deleteAfter = false, onDone = onDone)
+                                    } else {
+                                        runCatching { if (progress.isShowing) progress.dismiss() }
+                                        onDone(false, "Downloaded file missing")
+                                    }
+                                } else if (id == NotificationCenter.fileLoadFailed && args.isNotEmpty() && args[0] == fileName) {
+                                    nc.removeObserver(this, NotificationCenter.fileLoaded)
+                                    nc.removeObserver(this, NotificationCenter.fileLoadFailed)
                                     runCatching { if (progress.isShowing) progress.dismiss() }
-                                    onDone(false, "Downloaded file missing")
+                                    onDone(false, "Download failed")
                                 }
-                            } else if (id == NotificationCenter.fileLoadFailed && args.isNotEmpty() && args[0] == fileName) {
-                                nc.removeObserver(this, NotificationCenter.fileLoaded)
-                                nc.removeObserver(this, NotificationCenter.fileLoadFailed)
-                                runCatching { if (progress.isShowing) progress.dismiss() }
-                                onDone(false, "Download failed")
                             }
                         }
+                        nc.addObserver(observer, NotificationCenter.fileLoaded)
+                        nc.addObserver(observer, NotificationCenter.fileLoadFailed)
+                        loader.loadFile(doc, target, FileLoader.PRIORITY_HIGH, 1)
                     }
-                    nc.addObserver(observer, NotificationCenter.fileLoaded)
-                    nc.addObserver(observer, NotificationCenter.fileLoadFailed)
-                    loader.loadFile(doc, target, FileLoader.PRIORITY_HIGH, 1)
                 }
+            }
+
+            val fallbackHistory = {
+                val histReq = TLRPC.TL_messages_getHistory().apply {
+                    peer = inputPeer
+                    limit = 50
+                }
+                ConnectionsManager.getInstance(account).sendRequest(histReq) { res, err ->
+                    AndroidUtilities.runOnUIThread {
+                        val msgs = (res as? TLRPC.messages_Messages)?.messages
+                        val target = msgs?.firstOrNull { m -> m.media?.document != null && m.message?.contains(tag) == true }
+                        if (err != null || target == null) {
+                            runCatching { if (progress.isShowing) progress.dismiss() }
+                            onDone(false, err?.text ?: "Backup message $tag not found in $where")
+                        } else {
+                            downloadAndImport(target)
+                        }
+                    }
+                }
+            }
+
+            val fallbackSearch = {
+                val req = TLRPC.TL_messages_search().apply {
+                    peer = inputPeer
+                    q = tag
+                    filter = TLRPC.TL_inputMessagesFilterDocument()
+                    limit = 5
+                }
+                ConnectionsManager.getInstance(account).sendRequest(req) { res, _ ->
+                    AndroidUtilities.runOnUIThread {
+                        val msgs = (res as? TLRPC.messages_Messages)?.messages
+                        val target = msgs?.firstOrNull { m -> m.media?.document != null && m.message?.contains(tag) == true }
+                        if (target != null) {
+                            downloadAndImport(target)
+                        } else {
+                            fallbackHistory()
+                        }
+                    }
+                }
+            }
+
+            if (meta.msgId > 0) {
+                val directReq: TLObject = if (meta.mode == "vault" && targetDid < 0 && org.telegram.messenger.ChatObject.isChannel(mc.getChat(-targetDid))) {
+                    TLRPC.TL_channels_getMessages().apply {
+                        channel = mc.getInputChannel(-targetDid)
+                        id.add(meta.msgId)
+                    }
+                } else {
+                    TLRPC.TL_messages_getMessages().apply {
+                        id.add(TLRPC.TL_inputMessageID().apply { id = meta.msgId })
+                    }
+                }
+                ConnectionsManager.getInstance(account).sendRequest(directReq) { res, _ ->
+                    AndroidUtilities.runOnUIThread {
+                        val msgs = (res as? TLRPC.messages_Messages)?.messages
+                        val target = msgs?.firstOrNull { m -> m.media?.document != null && (m.message?.contains(tag) == true || m.id == meta.msgId) }
+                        if (target != null) {
+                            downloadAndImport(target)
+                        } else {
+                            fallbackSearch()
+                        }
+                    }
+                }
+            } else {
+                fallbackSearch()
             }
             return
         }

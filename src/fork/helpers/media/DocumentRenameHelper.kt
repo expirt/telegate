@@ -18,6 +18,14 @@ import org.telegram.ui.Components.EditTextBoldCursor
 import org.telegram.ui.LaunchActivity
 
 object DocumentRenameHelper {
+    private val suppressedPaths: MutableSet<String> =
+        java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
+
+    @JvmStatic
+    fun suppressPath(path: String) {
+        suppressedPaths.add(path)
+    }
+
     fun interface Send {
         fun run(names: Map<String, String>)
     }
@@ -36,6 +44,10 @@ object DocumentRenameHelper {
             }
         }
         if (sources.isEmpty()) return send.run(emptyMap())
+        if (sources.keys.all { it in suppressedPaths }) {
+            sources.keys.forEach { suppressedPaths.remove(it) }
+            return send.run(emptyMap())
+        }
         AndroidUtilities.runOnUIThread {
             val fragment = LaunchActivity.getLastFragment() ?: return@runOnUIThread send.run(emptyMap())
             val context = fragment.parentActivity ?: return@runOnUIThread send.run(emptyMap())
