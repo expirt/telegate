@@ -26,7 +26,9 @@ class MenuItemVisibilityActivity(private val surfaceFilter: String? = null) : Se
     override fun fillItems(items: ArrayList<UItem>, adapter: UniversalAdapter) {
         if (surfaceFilter == null) {
             for (editor in EDITORS) {
-                items.add(mkSubPageButton(editor.title, editor.icon, LocaleController.getString(editor.title)).also {
+                val label = editor.titleOverride ?: LocaleController.getString(editor.title)
+                val id = if (editor.titleOverride != null) PROFILE_MENU_ID else editor.title
+                items.add(mkSubPageButton(id, editor.icon, label).also {
                     it.`object` = editor
                 })
             }
@@ -46,7 +48,15 @@ class MenuItemVisibilityActivity(private val surfaceFilter: String? = null) : Se
             return
         }
         val discovered = MenuItemVisibilityHelper.items(surfaceFilter)
-        if (discovered.isEmpty()) return
+        if (discovered.isEmpty()) {
+            val hint = if (surfaceFilter == "ProfileActivity") {
+                "Open any user's profile and tap the 3-dot menu once to populate its items here — then toggle any item on/off."
+            } else {
+                "Open this menu once in Telegram to discover and toggle its items."
+            }
+            items.add(UItem.asShadow(hint))
+            return
+        }
         val ctx = context
         for (entry in discovered) {
             items.add(discoveredRows.build(ctx, entry))
@@ -68,7 +78,7 @@ class MenuItemVisibilityActivity(private val surfaceFilter: String? = null) : Se
         "drawer_menu_items" -> LocaleController.getString(R.string.InuDrawerMenuOrder)
         "dialogs_menu_items" -> LocaleController.getString(R.string.InuDialogsMenuOrder)
         InuConfig.ATTACH_HIDDEN.key -> LocaleController.getString(R.string.InuAttachHideMenu)
-        "ProfileActivity" -> LocaleController.getString(R.string.MyProfile)
+        "ProfileActivity" -> "Profile menu (3 dots)"
         "DialogsActivity" -> LocaleController.getString(R.string.Chats)
         "StickerPreviewViewer", "EmojiView" -> LocaleController.getString(R.string.StickersName)
         "TranslateAlert2", "ChatMessageCell" -> LocaleController.getString(R.string.TranslateMessage)
@@ -78,9 +88,10 @@ class MenuItemVisibilityActivity(private val surfaceFilter: String? = null) : Se
         else -> surface.removeSuffix("Activity")
     }
 
-    private class Editor(val title: Int, val icon: Int, val create: () -> SettingsPageActivity)
+    private class Editor(val title: Int, val icon: Int, val create: () -> SettingsPageActivity, val titleOverride: String? = null)
 
     companion object {
+        private val PROFILE_MENU_ID = InuUtils.generateId()
         private val EDITORS = listOf(
             Editor(R.string.InuChatMenuOrder, R.drawable.entiny_options_menu, ::ChatMenuOrderActivity),
             Editor(R.string.InuMessageMenuOrder, R.drawable.entiny_message_menu, ::MessageMenuOrderActivity),
@@ -88,6 +99,7 @@ class MenuItemVisibilityActivity(private val surfaceFilter: String? = null) : Se
             Editor(R.string.InuDrawerMenuOrder, R.drawable.entiny_side_menu, ::DrawerMenuOrderActivity),
             Editor(R.string.InuProfileInfoRowsOrder, R.drawable.entiny_profile_info_order, ::ProfileInfoMenuOrderActivity),
             Editor(R.string.InuProfileSettingsRowsOrder, R.drawable.entiny_profile_settings_order, ::ProfileSettingsMenuOrderActivity),
+            Editor(R.string.InuChatMenuOrder, R.drawable.entiny_options_menu, { MenuItemVisibilityActivity("ProfileActivity") }, titleOverride = "Profile menu (3 dots)"),
         )
     }
 }

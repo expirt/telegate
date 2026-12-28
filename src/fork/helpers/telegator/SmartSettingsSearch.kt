@@ -99,6 +99,18 @@ object SmartSettingsSearch {
             listOf("expressive 3", "material design 3", "design system", "connected corners", "bento corners", "sculpted corners", "rounded tiles"),
         ),
         Entry(
+            "material3-online-dots",
+            "Online dots (Material 3)",
+            "Match online indicator dots across chat headers, group message avatars, and chat list to Material 3 accent colors.",
+            listOf("online dot", "online dots", "green dot", "status dot", "presence dot", "material 3 dot"),
+        ),
+        Entry(
+            "menu-items-visibility",
+            "Menu item visibility",
+            "Hide or reorder items across chat, message, dialogs, drawer, profile info, profile settings, and Profile 3-dot overflow menu.",
+            listOf("menu visibility", "profile menu", "3 dots menu", "hide menu items", "cleanup menu", "profile overflow"),
+        ),
+        Entry(
             "db-auto-backup",
             "Automatic backups",
             "Inline schedule menu below Export settings to automatically back up your database in the background (Off, Hourly, Every 6 hours, Daily, Weekly).",
