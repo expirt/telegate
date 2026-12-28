@@ -360,10 +360,11 @@ jobs:
           fi
           KEY_PASS="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
           LINEAGE_ARGS=(--v1-signing-enabled true)
+          SIGN_MIN_SDK_ARGS=()
           VERIFY_MIN_SDK=23
           if [ -n "$SIGNING_LINEAGE" ]; then
             echo "$SIGNING_LINEAGE" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/signing.lineage"
-            LINEAGE_ARGS=(--v1-signing-enabled false --v2-signing-enabled false --v3-signing-enabled true --lineage "$RUNNER_TEMP/signing.lineage")
+            LINEAGE_ARGS=(--min-sdk-version 28 --v1-signing-enabled false --v2-signing-enabled false --v3-signing-enabled true --lineage "$RUNNER_TEMP/signing.lineage")
             VERIFY_MIN_SDK=28
             echo "Using APK Signature Scheme v3 signing lineage"
           fi
