@@ -2,7 +2,7 @@ diff --git a/TMessagesProj/src/main/AndroidManifest.xml b/TMessagesProj/src/main
 index a98e347..958853d 100644
 --- a/TMessagesProj/src/main/AndroidManifest.xml
 +++ b/TMessagesProj/src/main/AndroidManifest.xml
-@@ -1627,6 +1627,15 @@
+@@ -1627,6 +1627,26 @@
              </intent-filter>
          </service>
  
@@ -14,6 +14,17 @@ index a98e347..958853d 100644
 +                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
 +                android:value="proxy" />
 +        </service>
++
++        <provider
++            android:name="desu.inugram.helpers.telegator.InternalDataDocumentsProvider"
++            android:authorities="${applicationId}.documents"
++            android:exported="true"
++            android:grantUriPermissions="true"
++            android:permission="android.permission.MANAGE_DOCUMENTS">
++            <intent-filter>
++                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
++            </intent-filter>
++        </provider>
 +
      </application>
  
