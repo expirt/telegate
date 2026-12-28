@@ -39,6 +39,8 @@ class BackupSettingsActivity : SettingsPageActivity(), NotificationCenter.Notifi
     private var hasBackup: Boolean = false
     private var dbMediaExpanded: Boolean = false
     private var dbMediaHeader: MenuElementsHeaderCell? = null
+    private var autoBackupExpanded: Boolean = false
+    private var autoBackupHeader: MenuElementsHeaderCell? = null
 
     private var cloudCard: CloudSyncCell? = null
 
@@ -283,6 +285,29 @@ class BackupSettingsActivity : SettingsPageActivity(), NotificationCenter.Notifi
                 LocaleController.getString(R.string.InuBackupExport)
             )
         )
+        val autoHeader = autoBackupHeader ?: MenuElementsHeaderCell(context, resourceProvider).also {
+            autoBackupHeader = it
+        }
+        val currentInterval = TelegatorDbSyncHelper.getAutoBackupIntervalMs()
+        autoHeader.setState(
+            "Automatic backups",
+            TelegatorDbSyncHelper.getAutoBackupLabel(currentInterval),
+            autoBackupExpanded,
+            animate = false,
+        )
+        items.add(UItem.asCustom(ROW_AUTO_BACKUP_HEADER, autoHeader))
+        if (autoBackupExpanded) {
+            for ((idx, opt) in TelegatorDbSyncHelper.AUTO_BACKUP_OPTIONS.withIndex()) {
+                items.add(
+                    WrapCheckCell.Factory.of(
+                        AUTO_BACKUP_OPTION_IDS[idx],
+                        opt.label,
+                        currentInterval == opt.intervalMs,
+                        true,
+                    )
+                )
+            }
+        }
         items.add(
             UItem.asButton(
                 BUTTON_RESET,
@@ -313,6 +338,23 @@ class BackupSettingsActivity : SettingsPageActivity(), NotificationCenter.Notifi
             CHECK_MEDIA_VOICES -> toggleMediaOpt("voices", !TelegatorDbSyncHelper.loadSyncMediaOptions().voices, view)
             CHECK_MEDIA_FILES -> toggleMediaOpt("files", !TelegatorDbSyncHelper.loadSyncMediaOptions().files, view)
             CHECK_MEDIA_STICKERS -> toggleMediaOpt("stickers", !TelegatorDbSyncHelper.loadSyncMediaOptions().stickers, view)
+            ROW_AUTO_BACKUP_HEADER -> toggleAutoBackupMenu(animate = true)
+            in AUTO_BACKUP_OPTION_IDS -> {
+                val idx = AUTO_BACKUP_OPTION_IDS.indexOf(item.id)
+                if (idx in TelegatorDbSyncHelper.AUTO_BACKUP_OPTIONS.indices) {
+                    val opt = TelegatorDbSyncHelper.AUTO_BACKUP_OPTIONS[idx]
+                    TelegatorDbSyncHelper.setAutoBackupIntervalMs(opt.intervalMs)
+                    if (opt.intervalMs > 0L && syncAccount >= 0) {
+                        TelegatorDbSyncHelper.maybeRunAutoBackup(syncAccount)
+                    }
+                    autoBackupHeader?.setState("Automatic backups", opt.label, autoBackupExpanded, animate = false)
+                    refreshList()
+                    BulletinFactory.of(this).createSimpleBulletin(
+                        R.raw.done,
+                        if (opt.intervalMs > 0L) "Automatic backups: ${opt.label}" else "Automatic backups turned off"
+                    ).show()
+                }
+            }
             BUTTON_RESTORE -> if (syncAccount >= 0 && !loading) onRestoreClick()
             BUTTON_DELETE -> if (syncAccount >= 0 && !loading) onDeleteClick()
         }
@@ -449,20 +491,19 @@ class BackupSettingsActivity : SettingsPageActivity(), NotificationCenter.Notifi
         startDatabaseSyncNow()
     }
 
+    private fun toggleAutoBackupMenu(animate: Boolean) {
+        autoBackupExpanded = !autoBackupExpanded
+        val label = TelegatorDbSyncHelper.getAutoBackupLabel()
+        autoBackupHeader?.setState("Automatic backups", label, autoBackupExpanded, animate = animate)
+        listView?.adapter?.update(true)
+    }
+
     private fun startDatabaseSyncNow() {
-        if (loading) return
         val session = currentValidSession() ?: return
         TelegatorDbSyncHelper.markChecklistSeen()
-        cancelActiveOp()
-        loading = true
-        refreshList()
         TelegatorDbSyncHelper.syncDatabaseToCloud(this, session, TelegatorDbSyncHelper.loadSyncMediaOptions()) { ok, err ->
             if (isFinished || parentActivity == null) return@syncDatabaseToCloud
-            loading = false
-            if (ok) reloadFromCloud() else {
-                refreshList()
-                showError(R.string.InuCloudSyncFailed, err)
-            }
+            if (ok) reloadFromCloud() else showError(R.string.InuCloudSyncFailed, err)
         }
     }
 
@@ -627,6 +668,8 @@ class BackupSettingsActivity : SettingsPageActivity(), NotificationCenter.Notifi
         private val BUTTON_RESTORE_FILE = InuUtils.generateId()
         private val BUTTON_DELETE = InuUtils.generateId()
         private val BUTTON_EXPORT = InuUtils.generateId()
+        private val ROW_AUTO_BACKUP_HEADER = InuUtils.generateId()
+        private val AUTO_BACKUP_OPTION_IDS = IntArray(5) { InuUtils.generateId() }
         private val BUTTON_RESET = InuUtils.generateId()
 
         @JvmField
@@ -639,18 +682,26 @@ class BackupSettingsActivity : SettingsPageActivity(), NotificationCenter.Notifi
             entries = listOf(
                 SearchRegistry.Entry("cloud-sync-now", R.string.InuCloudSyncNow, BUTTON_SYNC_NOW),
                 SearchRegistry.Entry("cloud-sync-database", R.string.TelegatorSyncDatabase, BUTTON_SYNC_DATABASE),
+                SearchRegistry.Entry("db-media-to-include", R.string.TelegatorSyncDatabase, ROW_DB_MEDIA_HEADER),
                 SearchRegistry.Entry("db-sync-photos", R.string.TelegatorDbSyncMediaPhotos, CHECK_MEDIA_PHOTOS),
                 SearchRegistry.Entry("db-sync-videos", R.string.TelegatorDbSyncMediaVideos, CHECK_MEDIA_VIDEOS),
                 SearchRegistry.Entry("db-sync-gifs", R.string.TelegatorDbSyncMediaGifs, CHECK_MEDIA_GIFS),
                 SearchRegistry.Entry("db-sync-voice", R.string.TelegatorDbSyncMediaVoices, CHECK_MEDIA_VOICES),
                 SearchRegistry.Entry("db-sync-files", R.string.TelegatorDbSyncMediaFiles, CHECK_MEDIA_FILES),
                 SearchRegistry.Entry("db-sync-stickers", R.string.TelegatorDbSyncMediaStickers, CHECK_MEDIA_STICKERS),
+                SearchRegistry.Entry("db-sync-start", R.string.TelegatorDbSyncStart, BUTTON_SYNC_DATABASE_START),
                 SearchRegistry.Entry("db-backup-vault", R.string.TelegatorDbBackupVault, BUTTON_DB_VAULT),
                 SearchRegistry.Entry("db-takeout", R.string.TelegatorDbTakeout, BUTTON_DB_TAKEOUT),
                 SearchRegistry.Entry("cloud-restore", R.string.InuCloudRestore, BUTTON_RESTORE),
                 SearchRegistry.Entry("restore-from-file", R.string.TelegatorRestoreFromFile, BUTTON_RESTORE_FILE),
                 SearchRegistry.Entry("cloud-delete", R.string.InuCloudDelete, BUTTON_DELETE),
                 SearchRegistry.Entry("backup-export", R.string.InuBackupExport, BUTTON_EXPORT),
+                SearchRegistry.Entry("db-auto-backup", R.string.TelegatorSyncDatabase, ROW_AUTO_BACKUP_HEADER),
+                SearchRegistry.Entry("db-auto-backup-off", R.string.TelegatorSyncDatabase, AUTO_BACKUP_OPTION_IDS[0]),
+                SearchRegistry.Entry("db-auto-backup-hourly", R.string.TelegatorSyncDatabase, AUTO_BACKUP_OPTION_IDS[1]),
+                SearchRegistry.Entry("db-auto-backup-6h", R.string.TelegatorSyncDatabase, AUTO_BACKUP_OPTION_IDS[2]),
+                SearchRegistry.Entry("db-auto-backup-daily", R.string.TelegatorSyncDatabase, AUTO_BACKUP_OPTION_IDS[3]),
+                SearchRegistry.Entry("db-auto-backup-weekly", R.string.TelegatorSyncDatabase, AUTO_BACKUP_OPTION_IDS[4]),
                 SearchRegistry.Entry("backup-reset", R.string.InuBackupReset, BUTTON_RESET),
                 SearchRegistry.Entry("cloud-sync", R.string.InuCloudSync, CARD_CLOUD),
             ),

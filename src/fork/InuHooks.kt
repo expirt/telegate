@@ -318,6 +318,7 @@ object InuHooks {
         ) return@NotificationCenterDelegate
         GhostHelper.syncPresence(acc)
         JoinedChannelRepair.onConnected(acc)
+        desu.inugram.helpers.cloud.TelegatorDbSyncHelper.maybeRunAutoBackup(acc)
     }
 
     @JvmStatic

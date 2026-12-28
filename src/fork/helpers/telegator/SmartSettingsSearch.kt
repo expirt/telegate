@@ -93,6 +93,12 @@ object SmartSettingsSearch {
             listOf("export settings", "share settings", "copy settings", "theme backup", "send settings"),
         ),
         Entry(
+            "db-auto-backup",
+            "Automatic backups",
+            "Inline schedule menu below Export settings to automatically back up your database in the background (Off, Hourly, Every 6 hours, Daily, Weekly).",
+            listOf("automatic backup", "auto backup", "schedule backup", "daily backup", "weekly backup", "hourly backup", "background backup"),
+        ),
+        Entry(
             "tgws-proxy",
             "TG WS Proxy",
             "Built-in native Rust WebSocket-to-MTProto proxy running in-memory with shield icon and check/X status.",

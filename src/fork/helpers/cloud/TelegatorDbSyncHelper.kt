@@ -67,9 +67,35 @@ object TelegatorDbSyncHelper {
     private const val DB_MANIFEST_KEY = "tg_db_manifest"
     private const val DB_CHUNK_PREFIX = "tg_db_chunk_"
     private const val DB_UPDATED_AT_KEY = "tg_db_updated_at"
+    private const val AUTO_INTERVAL_KEY = "auto_backup_interval_ms"
+    private const val AUTO_LAST_RUN_KEY = "auto_backup_last_ts"
     private const val MAX_CHUNK_CHARS = 3900
     private const val MAX_CLOUD_CHUNKS = 960 // safely under Bot CloudStorage's 1024-key cap
     private const val RESTORE_BATCH_SIZE = 50
+    private const val AUTO_CHECK_INTERVAL_MS = 15L * 60L * 1000L
+
+    const val AUTO_INTERVAL_OFF = 0L
+    const val AUTO_INTERVAL_HOURLY = 60L * 60L * 1000L
+    const val AUTO_INTERVAL_6H = 6L * 60L * 60L * 1000L
+    const val AUTO_INTERVAL_DAILY = 24L * 60L * 60L * 1000L
+    const val AUTO_INTERVAL_WEEKLY = 7L * 24L * 60L * 60L * 1000L
+
+    data class AutoBackupOption(val intervalMs: Long, val label: String, val slug: String)
+
+    val AUTO_BACKUP_OPTIONS = listOf(
+        AutoBackupOption(AUTO_INTERVAL_OFF, "Off", "db-auto-backup-off"),
+        AutoBackupOption(AUTO_INTERVAL_HOURLY, "Hourly", "db-auto-backup-hourly"),
+        AutoBackupOption(AUTO_INTERVAL_6H, "Every 6 hours", "db-auto-backup-6h"),
+        AutoBackupOption(AUTO_INTERVAL_DAILY, "Daily", "db-auto-backup-daily"),
+        AutoBackupOption(AUTO_INTERVAL_WEEKLY, "Weekly", "db-auto-backup-weekly"),
+    )
+
+    @Volatile
+    var isSyncing: Boolean = false
+        private set
+
+    @Volatile
+    private var autoCheckScheduled: Boolean = false
 
     data class SyncMediaOptions(
         val photos: Boolean = false,
@@ -137,6 +163,77 @@ object TelegatorDbSyncHelper {
             ?.putLong("vault_dialog_id", dialogId)
             ?.putString("vault_title", title)
             ?.apply()
+    }
+
+    fun getAutoBackupIntervalMs(): Long =
+        ApplicationLoader.applicationContext
+            ?.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+            ?.getLong(AUTO_INTERVAL_KEY, AUTO_INTERVAL_OFF) ?: AUTO_INTERVAL_OFF
+
+    fun setAutoBackupIntervalMs(intervalMs: Long) {
+        ApplicationLoader.applicationContext
+            ?.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+            ?.edit()
+            ?.putLong(AUTO_INTERVAL_KEY, intervalMs)
+            ?.apply()
+    }
+
+    fun getAutoBackupLabel(intervalMs: Long = getAutoBackupIntervalMs()): String =
+        AUTO_BACKUP_OPTIONS.firstOrNull { it.intervalMs == intervalMs }?.label ?: "Off"
+
+    fun getLastAutoBackupTs(): Long =
+        ApplicationLoader.applicationContext
+            ?.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+            ?.getLong(AUTO_LAST_RUN_KEY, 0L) ?: 0L
+
+    private fun markAutoBackupRun(ts: Long) {
+        ApplicationLoader.applicationContext
+            ?.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+            ?.edit()
+            ?.putLong(AUTO_LAST_RUN_KEY, ts)
+            ?.apply()
+    }
+
+    fun maybeRunAutoBackup(account: Int) {
+        val interval = getAutoBackupIntervalMs()
+        if (interval <= 0L || isSyncing) return
+        val now = System.currentTimeMillis()
+        if (now - getLastAutoBackupTs() < interval) return
+        if (!UserConfig.getInstance(account).isClientActivated) return
+        val storedId = desu.inugram.InuConfig.CLOUD_SYNC_ACCOUNT_ID.value
+        val session = (if (storedId != 0L) CloudSettingsHelper.resolveSession(storedId) else null)
+            ?: CloudSettingsHelper.sessionForAccount(account)
+            ?: return
+        if (!CloudSettingsHelper.isSessionValid(session)) return
+        syncDatabaseToCloud(
+            fragment = null,
+            session = session,
+            mediaOptions = loadSyncMediaOptions(),
+            silent = true,
+        ) { _, _ -> }
+        if (!autoCheckScheduled) {
+            autoCheckScheduled = true
+            val task = object : Runnable {
+                override fun run() {
+                    if (getAutoBackupIntervalMs() > 0L) {
+                        maybeRunAutoBackup(UserConfig.selectedAccount)
+                        AndroidUtilities.runOnUIThread(this, AUTO_CHECK_INTERVAL_MS)
+                    } else {
+                        autoCheckScheduled = false
+                    }
+                }
+            }
+            AndroidUtilities.runOnUIThread(task, AUTO_CHECK_INTERVAL_MS)
+        }
+    }
+
+    private fun showBulletin(fragment: BaseFragment?, icon: Int, text: String, silent: Boolean = false) {
+        if (silent) return
+        if (fragment != null && !fragment.isFinished) {
+            BulletinFactory.of(fragment).createSimpleBulletin(icon, text).show()
+        } else {
+            runCatching { BulletinFactory.global().createSimpleBulletin(icon, text).show() }
+        }
     }
 
     fun pickVaultChannel(fragment: BaseFragment, onPicked: (Long, String) -> Unit) {
@@ -235,15 +332,19 @@ object TelegatorDbSyncHelper {
     }
 
     fun syncDatabaseToCloud(
-        fragment: BaseFragment,
+        fragment: BaseFragment?,
         session: CloudSettingsHelper.CloudSession,
         mediaOptions: SyncMediaOptions = loadSyncMediaOptions(),
+        silent: Boolean = false,
         onDone: (Boolean, String?) -> Unit,
     ) {
-        val activity = fragment.parentActivity ?: return
-        val progress = AlertDialog(activity, AlertDialog.ALERT_TYPE_SPINNER, fragment.resourceProvider)
-        progress.setCanCancel(false)
-        progress.show()
+        if (isSyncing) {
+            if (!silent) showBulletin(fragment, R.raw.info, "Database backup is already running in background")
+            onDone(false, "Backup already running")
+            return
+        }
+        isSyncing = true
+        if (!silent) showBulletin(fragment, R.raw.info, "Syncing database in background…")
         Utilities.globalQueue.postRunnable {
             val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
             val zipFile = File(AndroidUtilities.getCacheDir(), "telegator-db-sync-$stamp.zip")
@@ -253,7 +354,7 @@ object TelegatorDbSyncHelper {
                 val err = built.exceptionOrNull()
                 FileLog.e("TelegatorDbSyncHelper.build", err)
                 AndroidUtilities.runOnUIThread {
-                    runCatching { if (progress.isShowing) progress.dismiss() }
+                    isSyncing = false
                     onDone(false, err?.message ?: "Failed to build database backup")
                 }
                 return@postRunnable
@@ -275,11 +376,10 @@ object TelegatorDbSyncHelper {
                         CloudStorageHelper.getItem(op, DB_MANIFEST_KEY) { prevRaw, _ ->
                             uploadDbChunks(op, b64, syncId, 0, numChunks, now, delCount, editCount, fileSize, parseManifest(prevRaw)) { ok, err ->
                                 zipFile.delete()
-                                runCatching { if (progress.isShowing) progress.dismiss() }
-                                if (ok && !fragment.isFinished) {
-                                    BulletinFactory.of(fragment).createSimpleBulletin(
-                                        R.raw.done, "Database synced to CloudStorage ($delCount del, $editCount edit)"
-                                    ).show()
+                                isSyncing = false
+                                if (ok) {
+                                    markAutoBackupRun(now)
+                                    showBulletin(fragment, R.raw.done, "Database synced to CloudStorage ($delCount del, $editCount edit)", silent)
                                 }
                                 onDone(ok, err)
                             }
@@ -296,7 +396,7 @@ object TelegatorDbSyncHelper {
                 val sizeMb = String.format(Locale.US, "%.1f MB", fileSize / 1048576.0)
                 val capMb = String.format(Locale.US, "%.1f MB", maxRawBytes / 1048576.0)
                 AndroidUtilities.runOnUIThread {
-                    runCatching { if (progress.isShowing) progress.dismiss() }
+                    isSyncing = false
                     onDone(false, "Database ($sizeMb) exceeds CloudStorage (~$capMb). Select a Backup vault channel or use Takeout.")
                 }
                 return@postRunnable
@@ -308,10 +408,14 @@ object TelegatorDbSyncHelper {
                 val nc = NotificationCenter.getInstance(account)
                 var finished = false
                 lateinit var observer: NotificationCenter.NotificationCenterDelegate
+                val cleanupObserver = {
+                    nc.removeObserver(observer, NotificationCenter.messageReceivedByServer)
+                    nc.removeObserver(observer, NotificationCenter.messageSendError)
+                }
                 val commitManifest = { serverMsgId: Int ->
                     if (!finished) {
                         finished = true
-                        nc.removeObserver(observer, NotificationCenter.messageReceivedByServer)
+                        cleanupObserver()
                         val manifest = JSONObject()
                             .put("mode", "vault")
                             .put("did", vaultId)
@@ -328,7 +432,7 @@ object TelegatorDbSyncHelper {
                             CloudStorageHelper.setItem(op, DB_MANIFEST_KEY, manifest) { _, err ->
                                 if (err != null) {
                                     op.finish()
-                                    runCatching { if (progress.isShowing) progress.dismiss() }
+                                    isSyncing = false
                                     onDone(false, err)
                                     return@setItem
                                 }
@@ -339,13 +443,10 @@ object TelegatorDbSyncHelper {
                                     } else {
                                         op.finish()
                                     }
-                                    runCatching { if (progress.isShowing) progress.dismiss() }
-                                    if (!fragment.isFinished) {
-                                        val mb = String.format(Locale.US, "%.1f MB", fileSize / 1048576.0)
-                                        BulletinFactory.of(fragment).createSimpleBulletin(
-                                            R.raw.done, "Database ($mb) synced to $vaultName"
-                                        ).show()
-                                    }
+                                    isSyncing = false
+                                    markAutoBackupRun(now)
+                                    val mb = String.format(Locale.US, "%.1f MB", fileSize / 1048576.0)
+                                    showBulletin(fragment, R.raw.done, "Database ($mb) synced to $vaultName", silent)
                                     onDone(true, null)
                                 }
                             }
@@ -359,15 +460,17 @@ object TelegatorDbSyncHelper {
                         if (newId > 0 && msg.message?.contains(tag) == true) {
                             commitManifest(newId)
                         }
+                    } else if (id == NotificationCenter.messageSendError && !finished) {
+                        finished = true
+                        cleanupObserver()
+                        isSyncing = false
+                        onDone(false, "Upload to $vaultName failed")
                     }
                 }
                 nc.addObserver(observer, NotificationCenter.messageReceivedByServer)
+                nc.addObserver(observer, NotificationCenter.messageSendError)
                 val mb = String.format(Locale.US, "%.1f MB", fileSize / 1048576.0)
-                if (!fragment.isFinished) {
-                    BulletinFactory.of(fragment).createSimpleBulletin(
-                        R.raw.info, "Uploading database ($mb) to $vaultName…"
-                    ).show()
-                }
+                showBulletin(fragment, R.raw.info, "Uploading database ($mb) to $vaultName…", silent)
                 desu.inugram.helpers.media.DocumentRenameHelper.suppressPath(zipFile.absolutePath)
                 SendMessagesHelper.prepareSendingDocument(
                     AccountInstance.getInstance(account),
