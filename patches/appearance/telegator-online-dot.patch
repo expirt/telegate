@@ -24,3 +24,15 @@ index 0eb83f3..bcff6c1 100644
          }
          boolean marquee = desu.inugram.InuConfig.CHAT_TITLE_MARQUEE.getValue();
          titleTextView.setScrollNonFitText(marquee);
+@@ -1017,4 +1025,5 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
+     public void setSubtitle(CharSequence value) {
++        invalidate();
+         if (lastSubtitle == null) {
+             if (subtitleTextView != null) {
+                 subtitleTextView.setText(value);
+@@ -1105,4 +1114,5 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
+     public void updateSubtitle(boolean animated) {
++        invalidate();
+         if (parentFragment == null) {
+             return;
+         }
