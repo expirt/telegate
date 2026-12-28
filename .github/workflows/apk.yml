@@ -359,19 +359,21 @@ jobs:
             ALIAS=$(keytool -list -storetype "$KS_TYPE" -keystore "$KS_PATH" -storepass "$KEYSTORE_PASSWORD" | awk -F',' '/PrivateKeyEntry/ {print $1}' | head -n 1)
           fi
           KEY_PASS="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
-          LINEAGE_ARGS=()
+          LINEAGE_ARGS=(--v1-signing-enabled true)
+          VERIFY_MIN_SDK=23
           if [ -n "$SIGNING_LINEAGE" ]; then
             echo "$SIGNING_LINEAGE" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/signing.lineage"
-            LINEAGE_ARGS=(--v3-signing-enabled true --lineage "$RUNNER_TEMP/signing.lineage")
+            LINEAGE_ARGS=(--v1-signing-enabled false --v2-signing-enabled false --v3-signing-enabled true --lineage "$RUNNER_TEMP/signing.lineage")
+            VERIFY_MIN_SDK=28
             echo "Using APK Signature Scheme v3 signing lineage"
           fi
           "$ZIPALIGN" -f 4 "$IN_APK" "$RUNNER_TEMP/aligned.apk"
           "$APKSIGNER" sign --ks "$KS_PATH" --ks-type "$KS_TYPE" --ks-key-alias "$ALIAS" \
             --ks-pass "pass:$KEYSTORE_PASSWORD" --key-pass "pass:$KEY_PASS" \
             "${LINEAGE_ARGS[@]}" \
-            --v1-signing-enabled true --out "out/telegator-${{ matrix.name }}-signed.apk" "$RUNNER_TEMP/aligned.apk"
+            --out "out/telegator-${{ matrix.name }}-signed.apk" "$RUNNER_TEMP/aligned.apk"
           rm -f "$RUNNER_TEMP/signing.lineage"
-          "$APKSIGNER" verify --min-sdk-version 23 --print-certs "out/telegator-${{ matrix.name }}-signed.apk"
+          "$APKSIGNER" verify --min-sdk-version "$VERIFY_MIN_SDK" --print-certs "out/telegator-${{ matrix.name }}-signed.apk"
           rm -f "$IN_APK" "$RUNNER_TEMP/aligned.apk" "$RUNNER_TEMP/release.keystore" "$RUNNER_TEMP/converted.p12"
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
