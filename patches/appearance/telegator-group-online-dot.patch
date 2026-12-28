@@ -1,0 +1,26 @@
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
+index 771c113b53..8a42b1c9d0 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
+@@ -6697,7 +6697,8 @@ public class ChatActivity extends BaseFragment implements
+                             canvas.translate(dp(24) * getSideMenuAlpha(), 0f);
+                         }
+                         if (updateVisibility) {
+                             imageReceiver.draw(canvas);
++                            desu.inugram.helpers.telegator.OnlineDotHelper.drawOnImageReceiver(canvas, imageReceiver, message, currentAccount, themeDelegate);
+                         }
+                         canvas.restore();
+ 
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Cells/DialogCell.java b/TMessagesProj/src/main/java/org/telegram/ui/Cells/DialogCell.java
+index b7c1e6df76..c91a45e812 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Cells/DialogCell.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Cells/DialogCell.java
+@@ -5199,7 +5199,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+ 
+                     Theme.dialogs_onlineCirclePaint.setColor(Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider));
+                     canvas.drawCircle(left, top, dp(7) * onlineProgress, Theme.dialogs_onlineCirclePaint);
+-                    Theme.dialogs_onlineCirclePaint.setColor(Theme.getColor(Theme.key_chats_onlineCircle, resourcesProvider));
++                    Theme.dialogs_onlineCirclePaint.setColor(desu.inugram.helpers.telegator.OnlineDotHelper.getDotColor(resourcesProvider));
+                     canvas.drawCircle(left, top, dp(5) * onlineProgress, Theme.dialogs_onlineCirclePaint);
+                     if (isOnline) {
+                         if (onlineProgress < 1.0f) {

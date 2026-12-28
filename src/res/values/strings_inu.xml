@@ -1385,6 +1385,7 @@
     <string name="InuMaterial3HeadersInCard">Section titles inside the card</string>
     <string name="InuMaterial3NavigationAnimation">Navigation animation</string>
     <string name="InuMaterial3Player">Music player</string>
+    <string name="TelegatorMaterial3OnlineDots">Online dots</string>
     <string name="InuMaterial3Sections">List items</string>
     <string name="InuMaterial3SettingsInfo">Switches, sliders, sections, avatars and more.</string>
     <string name="InuMaterial3Sliders">Sliders</string>

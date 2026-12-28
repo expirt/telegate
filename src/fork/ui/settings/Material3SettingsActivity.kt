@@ -45,6 +45,7 @@ class Material3SettingsActivity : SettingsPageActivity() {
                 ExpandableBoolGroup.Option(R.string.InuMaterialProfileActions, InuConfig.MATERIAL_PROFILE_ACTIONS, TOGGLE_MATERIAL_PROFILE_ACTIONS),
                 ExpandableBoolGroup.Option(R.string.InuMaterial3NavigationAnimation, InuConfig.M3_NAVIGATION_ANIMATION, TOGGLE_M3_NAVIGATION_ANIMATION),
                 ExpandableBoolGroup.Option(R.string.InuMaterial3Player, InuConfig.MD3_PLAYER, TOGGLE_MD3_PLAYER),
+                ExpandableBoolGroup.Option(R.string.TelegatorMaterial3OnlineDots, InuConfig.MATERIAL3_ONLINE_DOTS, TOGGLE_MATERIAL3_ONLINE_DOTS),
             ),
             sectionId = SECTION_MATERIAL3,
         ).also { it.expanded = true }
@@ -322,6 +323,7 @@ class Material3SettingsActivity : SettingsPageActivity() {
         private val TOGGLE_MATERIAL_PROFILE_ACTIONS = InuUtils.generateId()
         private val TOGGLE_M3_NAVIGATION_ANIMATION = InuUtils.generateId()
         private val TOGGLE_MD3_PLAYER = InuUtils.generateId()
+        private val TOGGLE_MATERIAL3_ONLINE_DOTS = InuUtils.generateId()
 
         @RequiresApi(Build.VERSION_CODES.S)
         private fun monetThemeModeLabel(mode: MonetHelper.ThemeMode): String = when (mode) {
@@ -356,6 +358,7 @@ class Material3SettingsActivity : SettingsPageActivity() {
                     visible = { InuConfig.DIALOGS_M3_SECTIONS.value },
                 ),
                 SearchRegistry.Entry("md3-player", R.string.InuMaterial3Player, TOGGLE_MD3_PLAYER),
+                SearchRegistry.Entry("material3-online-dots", R.string.TelegatorMaterial3OnlineDots, TOGGLE_MATERIAL3_ONLINE_DOTS),
                 // entiny: slugs kept verbatim from AppearanceSettingsActivity so old deeplinks keep resolving
                 SearchRegistry.Entry("monet-theme", R.string.InuMonetTheme, BUTTON_MONET_THEME),
                 SearchRegistry.Entry("monet-preset-colors", R.string.TelegatorMonetPresetColors, ROW_MONET_PRESETS_HEADER),

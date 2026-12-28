@@ -4101,3 +4101,8 @@ message = "Apply saved contact custom emojis globally inside Emoji.replaceEmoji(
 author = "Telegator expirt@users.noreply.github.com"
 date = "2026-12-27T21:58:01Z"
 message = "Round custom emoji corners proportionally everywhere in AnimatedEmojiDrawable."
+
+[patches."appearance/telegator-group-online-dot.patch"]
+author = "Telegator expirt@users.noreply.github.com"
+date = "2026-12-28T12:25:00Z"
+message = "Draw Material 3 online dots on group message sender avatars and dialog list cells."

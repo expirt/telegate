@@ -256,6 +256,7 @@ object InuConfig {
     @JvmField val M3_NAVIGATION_ANIMATION = flag("m3_navigation_animation")
     @JvmField val MD3_PLAYER = flag("md3_player")
     @JvmField val MD3_PLAYER_ONLINE_LYRICS = flag("md3_player_online_lyrics")
+    @JvmField val MATERIAL3_ONLINE_DOTS = BoolItem("material3_online_dots", true, true)
     @JvmField val M3_BOTTOM_TABS = flag("m3_bottom_tabs")
     @JvmField val PLUGINS_ENABLED = flag("plugins_enabled")
     @JvmField val PLUGIN_SCANNER_DISABLED = flag("plugin_scanner_disabled", exportable = false)
