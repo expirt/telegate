@@ -3,6 +3,7 @@ package desu.inugram.helpers.telegator
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.os.SystemClock
 import android.view.View
 import desu.inugram.InuConfig
 import org.telegram.messenger.AndroidUtilities.dp
@@ -14,6 +15,7 @@ import org.telegram.tgnet.ConnectionsManager
 import org.telegram.tgnet.TLRPC
 import org.telegram.ui.ActionBar.Theme
 import org.telegram.ui.ChatActivity
+import java.util.WeakHashMap
 import kotlin.math.min
 
 /**
@@ -21,8 +23,12 @@ import kotlin.math.min
  * and dialog list cells. Honors [InuConfig.SHOW_ONLINE_INDICATOR] and [InuConfig.MATERIAL3_ONLINE_DOTS].
  */
 object OnlineDotHelper {
+    private const val ANIM_DURATION_MS = 150f
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val headerAnim = WeakHashMap<View, AnimState>()
+
+    private class AnimState(var progress: Float, var lastMs: Long, var lastUserId: Long)
 
     @JvmStatic
     fun getDotColor(resourcesProvider: Theme.ResourcesProvider?): Int {
@@ -63,20 +69,46 @@ object OnlineDotHelper {
     ) {
         if (avatarView == null || avatarView.visibility != View.VISIBLE || parentFragment == null) return
         val user = parentFragment.currentUser ?: return
-        if (!isUserOnline(account, user)) return
+        val online = isUserOnline(account, user)
+        val now = SystemClock.uptimeMillis()
+        val state = headerAnim[avatarView]
+        val progress: Float
+        if (state == null || state.lastUserId != user.id) {
+            // Snap immediately on first bind or when switching chats (matches DialogCell)
+            progress = if (online) 1f else 0f
+            headerAnim[avatarView] = AnimState(progress, now, user.id)
+        } else {
+            val dt = (now - state.lastMs).coerceIn(0L, 64L)
+            state.lastMs = now
+            val step = dt / ANIM_DURATION_MS
+            val target = if (online) 1f else 0f
+            if (state.progress < target) {
+                state.progress = (state.progress + step).coerceAtMost(1f)
+            } else if (state.progress > target) {
+                state.progress = (state.progress - step).coerceAtLeast(0f)
+            }
+            progress = state.progress
+            if (progress != target) {
+                (avatarView.parent as? View)?.invalidate()
+            }
+        }
+        if (progress <= 0.001f) return
         val alpha = avatarView.alpha
         if (alpha <= 0.01f) return
+        // Smooth ease matching Telegram's native online dot transition
+        val eased = progress * progress * (3f - 2f * progress)
         val sx = avatarView.scaleX
         val sy = avatarView.scaleY
-        val scale = min(sx, sy)
+        val scale = min(sx, sy) * eased
+        val baseR = dp(5.0f) * min(sx, sy)
         val r = dp(5.0f) * scale
         val border = dp(2.0f) * scale
         val right = avatarView.left + avatarView.translationX + avatarView.pivotX +
             (avatarView.width - avatarView.pivotX) * sx
         val bottom = avatarView.top + avatarView.translationY + avatarView.pivotY +
             (avatarView.height - avatarView.pivotY) * sy
-        val cx = right - r * 0.7f
-        val cy = bottom - r * 0.7f
+        val cx = right - baseR * 0.7f
+        val cy = bottom - baseR * 0.7f
         val bg = Theme.getColor(Theme.key_actionBarDefault, resourcesProvider)
         val fg = getDotColor(resourcesProvider)
         borderPaint.color = Theme.multAlpha(bg, alpha)
