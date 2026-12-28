@@ -1573,7 +1573,8 @@ pub async fn handle_client(
                     }
                     ldebug!("[{}] PROXY protocol: {}", label, text);
                 } else {
-                    ldebug!("[{}] expected PROXY header, got: {:?}", label, &text[..text.len().min(60)]);
+                    let preview: String = text.chars().take(60).collect();
+                    ldebug!("[{}] expected PROXY header, got: {:?}", label, preview);
                 }
             }
             None => {
