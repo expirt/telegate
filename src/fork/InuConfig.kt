@@ -239,6 +239,7 @@ object InuConfig {
     @JvmField val MATERIAL3_SLIDERS = flag("material3_sliders")
     @JvmField val MATERIAL3_FABS = flag("material3_fabs")
     @JvmField val M3_SECTIONS_STYLE = flag("m3_sections_style")
+    @JvmField val M3_EXPRESSIVE_CORNERS = BoolItem("m3_expressive_corners", false, true)
     @JvmField val HIDE_DIVIDERS = flag("hide_dividers")
     @JvmField val M3_HEADERS_IN_CARD = flag("m3_headers_in_card")
     val ACCENT_ICONS = flag("m3_accent_icons")

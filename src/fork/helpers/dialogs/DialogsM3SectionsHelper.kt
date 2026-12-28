@@ -61,10 +61,15 @@ object DialogsM3SectionsHelper {
     fun cardBackground(first: Boolean, last: Boolean): InsetDrawable =
         cardBackground(first, last, Theme.getColor(Theme.key_windowBackgroundWhite), Theme.getColor(Theme.key_listSelector))
 
+    private fun isExpressive(): Boolean = InuConfig.M3_EXPRESSIVE_CORNERS.value
+
     private fun cardBackground(first: Boolean, last: Boolean, bgColor: Int, selectorColor: Int): InsetDrawable {
-        val gap = AndroidUtilities.dp(GAP_DP)
-        val top = AndroidUtilities.dp(if (first) OUTER_DP else INNER_DP).toFloat()
-        val bottom = AndroidUtilities.dp(if (last) OUTER_DP else INNER_DP).toFloat()
+        val expressive = isExpressive()
+        val gap = AndroidUtilities.dp(if (expressive) 2f else GAP_DP)
+        val outerDp = if (expressive) 26f else OUTER_DP
+        val innerDp = if (expressive) 6f else INNER_DP
+        val top = AndroidUtilities.dp(if (first) outerDp else innerDp).toFloat()
+        val bottom = AndroidUtilities.dp(if (last) outerDp else innerDp).toFloat()
         fun layer(color: Int) = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             setColor(color)
@@ -72,14 +77,15 @@ object DialogsM3SectionsHelper {
         }
         val card = layer(bgColor)
         val ripple = RippleDrawable(ColorStateList.valueOf(selectorColor), card, layer(-1))
-        return InsetDrawable(ripple, 0, if (first) gap * 3 else gap, 0, if (last) gap * 3 else 0)
+        val edgeGap = if (expressive) gap * 2 else gap * 3
+        return InsetDrawable(ripple, 0, if (first) edgeGap else gap, 0, if (last) edgeGap else 0)
     }
 
     internal fun appearanceKey(first: Boolean, last: Boolean): Int =
         appearanceKey(first, last, Theme.getColor(Theme.key_windowBackgroundWhite), Theme.getColor(Theme.key_listSelector))
 
     private fun appearanceKey(first: Boolean, last: Boolean, bgColor: Int, selectorColor: Int): Int {
-        val shape = (if (first) 1 else 0) or (if (last) 2 else 0)
+        val shape = (if (first) 1 else 0) or (if (last) 2 else 0) or (if (isExpressive()) 4 else 0)
         return 31 * (31 * shape + bgColor) + selectorColor
     }
 

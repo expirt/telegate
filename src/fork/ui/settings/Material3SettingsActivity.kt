@@ -29,6 +29,8 @@ class Material3SettingsActivity : SettingsPageActivity() {
 
     override fun getTitle(): CharSequence = LocaleController.getString(R.string.InuMaterial3)
 
+    private var designExpanded = false
+    private var designHeader: MenuElementsHeaderCell? = null
     private var presetsExpanded = false
     private var presetsHeader: MenuElementsHeaderCell? = null
     private var presetsStrip: HorizontalScrollView? = null
@@ -52,6 +54,23 @@ class Material3SettingsActivity : SettingsPageActivity() {
     }
 
     override fun fillItems(items: ArrayList<UItem>, adapter: UniversalAdapter) {
+        val expressive = InuConfig.M3_EXPRESSIVE_CORNERS.value
+        val dHeader = designHeader ?: MenuElementsHeaderCell(context, resourceProvider).also {
+            designHeader = it
+        }
+        dHeader.setState(
+            "Design system",
+            if (expressive) "Expressive 3" else "Material Design 3",
+            designExpanded,
+            animate = false,
+        )
+        items.add(UItem.asCustom(ROW_DESIGN_SYSTEM_HEADER, dHeader))
+        if (designExpanded) {
+            items.add(WrapCheckCell.Factory.of(CHECK_DESIGN_M3, "Material Design 3", !expressive, true))
+            items.add(WrapCheckCell.Factory.of(CHECK_DESIGN_EXPRESSIVE, "Expressive 3", expressive, true))
+        }
+        items.add(UItem.asShadow(null))
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             items.add(
                 UItem.asButton(
@@ -150,6 +169,26 @@ class Material3SettingsActivity : SettingsPageActivity() {
         }) return
 
         when (item.id) {
+            ROW_DESIGN_SYSTEM_HEADER -> {
+                designExpanded = !designExpanded
+                val exp = InuConfig.M3_EXPRESSIVE_CORNERS.value
+                designHeader?.setState("Design system", if (exp) "Expressive 3" else "Material Design 3", designExpanded, animate = true)
+                listView.adapter.update(true)
+            }
+
+            CHECK_DESIGN_M3, CHECK_DESIGN_EXPRESSIVE -> {
+                val wantExpressive = item.id == CHECK_DESIGN_EXPRESSIVE
+                if (InuConfig.M3_EXPRESSIVE_CORNERS.value != wantExpressive) {
+                    InuConfig.M3_EXPRESSIVE_CORNERS.value = wantExpressive
+                    designHeader?.setState("Design system", if (wantExpressive) "Expressive 3" else "Material Design 3", designExpanded, animate = false)
+                    DialogsM3SectionsHelper.refresh()
+                    rebuildAll()
+                    invalidateVisibleRows()
+                    softRebuild()
+                    listView.adapter.update(true)
+                }
+            }
+
             TOGGLE_DIALOGS_SECTIONS -> {
                 (view as? TextCheckCell)?.isChecked = InuConfig.DIALOGS_M3_SECTIONS.toggle()
                 DialogsM3SectionsHelper.refresh()
@@ -305,6 +344,9 @@ class Material3SettingsActivity : SettingsPageActivity() {
     }
 
     companion object {
+        private val ROW_DESIGN_SYSTEM_HEADER = InuUtils.generateId()
+        private val CHECK_DESIGN_M3 = InuUtils.generateId()
+        private val CHECK_DESIGN_EXPRESSIVE = InuUtils.generateId()
         private val BUTTON_MONET_THEME = InuUtils.generateId()
         private val BUTTON_MONET_STYLE = InuUtils.generateId()
         private val ROW_MONET_PRESETS_HEADER = InuUtils.generateId()
@@ -357,6 +399,9 @@ class Material3SettingsActivity : SettingsPageActivity() {
                 SearchRegistry.Entry("dialogs-m3-separate-pinned", R.string.InuDialogsSectionsSeparatePinned, TOGGLE_DIALOGS_SEPARATE_PINNED,
                     visible = { InuConfig.DIALOGS_M3_SECTIONS.value },
                 ),
+                SearchRegistry.Entry("m3-design-system", R.string.InuMaterial3, ROW_DESIGN_SYSTEM_HEADER),
+                SearchRegistry.Entry("m3-design-classic", R.string.InuMaterial3, CHECK_DESIGN_M3),
+                SearchRegistry.Entry("m3-design-expressive", R.string.InuMaterial3, CHECK_DESIGN_EXPRESSIVE),
                 SearchRegistry.Entry("md3-player", R.string.InuMaterial3Player, TOGGLE_MD3_PLAYER),
                 SearchRegistry.Entry("material3-online-dots", R.string.TelegatorMaterial3OnlineDots, TOGGLE_MATERIAL3_ONLINE_DOTS),
                 // entiny: slugs kept verbatim from AppearanceSettingsActivity so old deeplinks keep resolving

@@ -93,6 +93,12 @@ object SmartSettingsSearch {
             listOf("export settings", "share settings", "copy settings", "theme backup", "send settings"),
         ),
         Entry(
+            "m3-design-system",
+            "Design system (Expressive 3 / Material Design 3)",
+            "Collapsible selector in Material 3 settings to switch between classic Material Design 3 (20dp/4dp corners) and Expressive 3 connected sculpted corners (26dp/6dp, wider gap).",
+            listOf("expressive 3", "material design 3", "design system", "connected corners", "bento corners", "sculpted corners", "rounded tiles"),
+        ),
+        Entry(
             "db-auto-backup",
             "Automatic backups",
             "Inline schedule menu below Export settings to automatically back up your database in the background (Off, Hourly, Every 6 hours, Daily, Weekly).",

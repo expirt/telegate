@@ -44,6 +44,9 @@ object M3SectionsHelper {
     @JvmStatic
     fun isEnabled(): Boolean = InuConfig.M3_SECTIONS_STYLE.value
 
+    @JvmStatic
+    fun isExpressive(): Boolean = isEnabled() && InuConfig.M3_EXPRESSIVE_CORNERS.value
+
     /** Theme.dividerPaint is hidden while section children draw, so vertical split lines need their own */
     @JvmStatic
     fun getSplitDividerPaint(resourcesProvider: Theme.ResourcesProvider?): Paint {
@@ -100,9 +103,9 @@ object M3SectionsHelper {
         return isEnabled() && (view is HeaderCell || view is TranslateAlert3.Header) && !isMergedWithPrev(view) && !isMergedWithNext(view)
     }
 
-    private val outerR get() = AndroidUtilities.dp(20f).toFloat()
-    private val innerR get() = if (InuConfig.HIDE_DIVIDERS.value) 0f else AndroidUtilities.dp(4f).toFloat()
-    private val gap get() = if (InuConfig.HIDE_DIVIDERS.value) 0 else AndroidUtilities.dp(2f)
+    private val outerR get() = AndroidUtilities.dp(if (isExpressive()) 26f else 20f).toFloat()
+    private val innerR get() = if (InuConfig.HIDE_DIVIDERS.value) 0f else AndroidUtilities.dp(if (isExpressive()) 6f else 4f).toFloat()
+    private val gap get() = if (InuConfig.HIDE_DIVIDERS.value) 0 else AndroidUtilities.dp(if (isExpressive()) 3f else 2f)
 
     private fun outerRForChild(child: View): Float {
         if (child is TextCheckCell && child.drawCheckRipple) return child.height / 2f
