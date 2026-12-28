@@ -573,7 +573,7 @@ object TelegatorDbSyncHelper {
                     }
                 } else {
                     TLRPC.TL_messages_getMessages().apply {
-                        id.add(TLRPC.TL_inputMessageID().apply { id = meta.msgId })
+                        id.add(meta.msgId)
                     }
                 }
                 ConnectionsManager.getInstance(account).sendRequest(directReq) { res, _ ->
