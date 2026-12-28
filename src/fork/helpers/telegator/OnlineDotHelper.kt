@@ -32,10 +32,9 @@ import kotlin.math.min
  * In chat headers, attaches a real hardware-accelerated [ChatOnlineDotView] directly to the
  * `ChatAvatarContainer` (instead of drawing inside `dispatchDraw`), listens to
  * [NotificationCenter.updateInterfaces], and schedules an exact expiry timer so the dot animates
- * smoothly (650ms) even on a completely static conversation screen.
+ * smoothly (configurable duration) even on a completely static conversation screen.
  */
 object OnlineDotHelper {
-    private const val ANIM_DURATION_MS = 650L
     private const val VIEW_TAG = "telegator_online_dot_view"
 
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -254,7 +253,8 @@ object OnlineDotHelper {
             currentOnline = onlineNow
             animator?.cancel()
             val target = if (onlineNow) 1f else 0f
-            if (!animated) {
+            val animMs = InuConfig.ONLINE_DOT_ANIM_MS.value.coerceIn(0, 1000).toLong()
+            if (!animated || animMs <= 0L) {
                 scaleX = target
                 scaleY = target
                 alpha = target
@@ -265,7 +265,7 @@ object OnlineDotHelper {
             visibility = VISIBLE
             val start = scaleX
             animator = ValueAnimator.ofFloat(start, target).apply {
-                duration = ANIM_DURATION_MS
+                duration = animMs
                 interpolator = DecelerateInterpolator(2f)
                 addUpdateListener { anim ->
                     val v = anim.animatedValue as Float

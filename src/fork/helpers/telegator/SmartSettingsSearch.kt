@@ -105,6 +105,12 @@ object SmartSettingsSearch {
             listOf("online dot", "online dots", "green dot", "status dot", "presence dot", "material 3 dot"),
         ),
         Entry(
+            "online-dot-animation",
+            "Online dot animation",
+            "Adjust the fade/scale animation duration of the chat header online dot from 0ms (instant) to 1000ms using a Material 3 Expressive slider.",
+            listOf("online dot animation", "dot animation", "dot speed", "online dot duration", "ms slider"),
+        ),
+        Entry(
             "menu-items-visibility",
             "Menu item visibility",
             "Hide or reorder items across chat, message, dialogs, drawer, profile info, profile settings, and Profile 3-dot overflow menu.",

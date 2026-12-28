@@ -681,6 +681,7 @@ object InuConfig {
     @JvmField val UNREAD_CHATS_MODE = UnreadChatsModeItem()
     @JvmField val UNREAD_CHATS_FIRST_PINNED = flag("unread_chats_first_pinned")
     @JvmField val SHOW_ONLINE_INDICATOR = flag("show_online_indicator")
+    @JvmField val ONLINE_DOT_ANIM_MS = IntItem("online_dot_anim_ms", 650)
     @JvmField val FOLDER_TABS_AT_BOTTOM = flag("folder_tabs_at_bottom")
     @JvmField val SUGGEST_FOLDER_AFTER_JOIN = flag("suggest_folder_after_join")
 

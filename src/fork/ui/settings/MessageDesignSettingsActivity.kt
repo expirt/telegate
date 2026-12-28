@@ -27,6 +27,7 @@ class MessageDesignSettingsActivity : SettingsPageActivity() {
     private var stickerSizeSlider: SliderCell? = null
     private var chatInputTextSizeSlider: SliderCell? = null
     private var messageTimeSizeSlider: SliderCell? = null
+    private var onlineDotAnimSlider: SliderCell? = null
     private var textDivider: View? = null
 
     private val customizeMessagesGroup = ExpandableBoolGroup(
@@ -72,7 +73,7 @@ class MessageDesignSettingsActivity : SettingsPageActivity() {
         when (currentTab) {
             TAB_BUBBLES -> {
                 items.add(UItem.asHeader(LocaleController.getString(R.string.InuBubbles)))
-                addBubbleControls(items)
+                addBubbleControls(context, items)
                 addBubbleExtras(context, items)
             }
 
@@ -114,8 +115,25 @@ class MessageDesignSettingsActivity : SettingsPageActivity() {
         items.add(UItem.asShadow(null))
     }
 
-    private fun addBubbleControls(items: ArrayList<UItem>) {
+    private fun addBubbleControls(context: Context, items: ArrayList<UItem>) {
         items.add(mkTwoLineCheckItem(TOGGLE_HIDE_ONLINE_DOT, R.string.InuHideOnlineDot, 0, !InuConfig.SHOW_ONLINE_INDICATOR.value))
+        if (InuConfig.SHOW_ONLINE_INDICATOR.value) {
+            if (onlineDotAnimSlider == null) onlineDotAnimSlider = SliderCell(
+                context,
+                min = 0f,
+                max = 1000f,
+                step = 50f,
+                defaultValue = InuConfig.ONLINE_DOT_ANIM_MS.default.toFloat(),
+                initialValue = InuConfig.ONLINE_DOT_ANIM_MS.value.coerceIn(0, 1000).toFloat(),
+                title = LocaleController.getString(R.string.InuOnlineDotAnimDuration),
+                format = { "${it.toInt()}ms" },
+                onChanged = {
+                    InuConfig.ONLINE_DOT_ANIM_MS.value = it.toInt()
+                },
+            )
+            onlineDotAnimSlider?.updateColors()
+            items.add(UItem.asCustom(SLIDER_ONLINE_DOT_ANIM, onlineDotAnimSlider))
+        }
         items.add(mkTwoLineCheckItem(TOGGLE_BUBBLE_TAILS, R.string.InuBubbleTails, 0, InuConfig.BUBBLE_TAILS.value))
         items.add(mkTwoLineCheckItem(TOGGLE_COMPACT_EDITED, R.string.InuCompactEdited, 0, InuConfig.COMPACT_EDITED.value))
         items.add(ButtonCellFactory.setting(
@@ -349,6 +367,7 @@ class MessageDesignSettingsActivity : SettingsPageActivity() {
                 val show = InuConfig.SHOW_ONLINE_INDICATOR.toggle()
                 view.updateSettingsCheck(!show)
                 messagePreview?.invalidate()
+                listView.adapter.update(true)
                 NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.updateInterfaces, 0)
             }
 
@@ -472,6 +491,7 @@ class MessageDesignSettingsActivity : SettingsPageActivity() {
         private val TOGGLE_COMPACT_EDITED = InuUtils.generateId()
         private val BUTTON_EDITED_MESSAGE_DATE_MODE = InuUtils.generateId()
         private val TOGGLE_HIDE_ONLINE_DOT = InuUtils.generateId()
+        private val SLIDER_ONLINE_DOT_ANIM = InuUtils.generateId()
         private val TOGGLE_BUBBLE_TAILS = InuUtils.generateId()
         private val TOGGLE_SMALL_GIFS = InuUtils.generateId()
         private val TOGGLE_COLLAPSE_LONG_MESSAGES = InuUtils.generateId()
@@ -542,6 +562,8 @@ class MessageDesignSettingsActivity : SettingsPageActivity() {
                 SearchRegistry.Entry("edited-message-date", R.string.InuEditedMessageDateMode, BUTTON_EDITED_MESSAGE_DATE_MODE),
                 SearchRegistry.Entry("show-online-indicator", R.string.InuHideOnlineDot, TOGGLE_HIDE_ONLINE_DOT,
                     aliases = listOf("presence-color-dots", "online-dots", "chat-presence-dots", "chat-online-dots")),
+                SearchRegistry.Entry("online-dot-animation", R.string.InuOnlineDotAnimDuration, SLIDER_ONLINE_DOT_ANIM,
+                    aliases = listOf("online-dot-speed", "online-dot-duration", "dot-animation")),
                 SearchRegistry.Entry("bubble-tails", R.string.InuBubbleTails, TOGGLE_BUBBLE_TAILS),
                 SearchRegistry.Entry("small-gifs", R.string.InuSmallGifs, TOGGLE_SMALL_GIFS),
                 SearchRegistry.Entry("collapse-long-messages", R.string.InuCollapseLongMessages, TOGGLE_COLLAPSE_LONG_MESSAGES),
