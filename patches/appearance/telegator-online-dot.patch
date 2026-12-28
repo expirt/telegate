@@ -11,37 +11,60 @@ index 0eb83f3..bcff6c1 100644
      private boolean avatarImageIsHidden;
      private SimpleTextView titleTextView;
      private AtomicReference<SimpleTextView> titleTextLargerCopyView = new AtomicReference<>();
-@@ -426,6 +428,29 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
+@@ -426,6 +428,52 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
          final float s = bounce.getScale(.02f);
          canvas.scale(s, s, getPivotX(), getHeight() - ActionBar.getCurrentActionBarHeight() / 2f);
          super.dispatchDraw(canvas);
-+        if (avatarImageView != null && avatarImageView.getVisibility() == VISIBLE && parentFragment != null) {
++        if (avatarImageView != null && avatarImageView.getVisibility() == VISIBLE && parentFragment != null
++                && desu.inugram.InuConfig.SHOW_ONLINE_INDICATOR.getValue()) {
 +            TLRPC.User chatUser = parentFragment.getCurrentUser();
-+            if (chatUser != null && !chatUser.bot && !chatUser.self && !UserObject.isDeleted(chatUser)
++            boolean isOnline = chatUser != null && !chatUser.bot && !chatUser.self && !UserObject.isDeleted(chatUser)
 +                    && chatUser.status != null
-+                    && chatUser.status.expires > ConnectionsManager.getInstance(currentAccount).getCurrentTime()) {
-+                if (tgOnlineDotPaint == null) {
-+                    tgOnlineDotPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-+                    tgOnlineDotBorderPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
++                    && chatUser.status.expires > ConnectionsManager.getInstance(currentAccount).getCurrentTime();
++            if (isOnline) {
++                CharSequence sub = subtitleTextView != null ? subtitleTextView.getText()
++                        : (animatedSubtitleTextView != null ? animatedSubtitleTextView.getText() : null);
++                if (sub != null) {
++                    String onlineWord = LocaleController.getString(R.string.Online);
++                    if (onlineWord != null && !onlineWord.isEmpty() && !sub.toString().equalsIgnoreCase(onlineWord)) {
++                        isOnline = false;
++                    }
 +                }
-+                int dotColor = Theme.getColor(Theme.key_chats_actionBackground, resourcesProvider);
-+                if (android.graphics.Color.alpha(dotColor) == 0) {
-+                    dotColor = Theme.getColor(Theme.key_chats_onlineCircle, resourcesProvider);
++            }
++            if (isOnline) {
++                float alpha = avatarImageView.getAlpha();
++                if (alpha > 0.01f) {
++                    if (tgOnlineDotPaint == null) {
++                        tgOnlineDotPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
++                        tgOnlineDotBorderPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
++                    }
++                    int dotColor = Theme.getColor(Theme.key_chats_actionBackground, resourcesProvider);
++                    if (android.graphics.Color.alpha(dotColor) == 0) {
++                        dotColor = Theme.getColor(Theme.key_chats_onlineCircle, resourcesProvider);
++                    }
++                    int borderColor = Theme.getColor(Theme.key_actionBarDefault, resourcesProvider);
++                    tgOnlineDotPaint.setColor(Theme.multAlpha(dotColor, alpha));
++                    tgOnlineDotBorderPaint.setColor(Theme.multAlpha(borderColor, alpha));
++                    float sx = avatarImageView.getScaleX();
++                    float sy = avatarImageView.getScaleY();
++                    float scale = Math.min(sx, sy);
++                    float r = dp(5.0f) * scale;
++                    float border = dp(2.0f) * scale;
++                    float right = avatarImageView.getLeft() + avatarImageView.getTranslationX()
++                            + avatarImageView.getPivotX() + (avatarImageView.getWidth() - avatarImageView.getPivotX()) * sx;
++                    float bottom = avatarImageView.getTop() + avatarImageView.getTranslationY()
++                            + avatarImageView.getPivotY() + (avatarImageView.getHeight() - avatarImageView.getPivotY()) * sy;
++                    float cx = right - r * 0.7f;
++                    float cy = bottom - r * 0.7f;
++                    canvas.drawCircle(cx, cy, r + border, tgOnlineDotBorderPaint);
++                    canvas.drawCircle(cx, cy, r, tgOnlineDotPaint);
 +                }
-+                tgOnlineDotPaint.setColor(dotColor);
-+                tgOnlineDotBorderPaint.setColor(Theme.getColor(Theme.key_actionBarDefault, resourcesProvider));
-+                float r = dp(5.0f);
-+                float border = dp(2.0f);
-+                float cx = avatarImageView.getX() + avatarImageView.getWidth() - r * 0.7f;
-+                float cy = avatarImageView.getY() + avatarImageView.getHeight() - r * 0.7f;
-+                canvas.drawCircle(cx, cy, r + border, tgOnlineDotBorderPaint);
-+                canvas.drawCircle(cx, cy, r, tgOnlineDotPaint);
 +            }
 +        }
          canvas.restore();
      }
  
-@@ -980,6 +1005,13 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
+@@ -980,6 +1028,13 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
      public void setTitle(CharSequence value, boolean scam, boolean fake, boolean spam, boolean verified, boolean premium, TLRPC.EmojiStatus emojiStatus, boolean animated) {
          if (value != null) {
              value = Emoji.replaceEmoji(value, titleTextView.getPaint().getFontMetricsInt(), false);

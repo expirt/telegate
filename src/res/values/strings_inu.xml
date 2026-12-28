@@ -2525,7 +2525,7 @@
     <string name="InuChatListSenderAvatar">Sender avatar in preview</string>
     <string name="InuChatListSenderAvatarInfo">Shows a small avatar of the last sender before the message text in group chats</string>
     <string name="InuTranslateAgain">Translate again</string>
-    <string name="InuTranslateAnother">Translate with another provider</string>
+    <string name="InuTranslateAnother">Translate with…</string>
     <string name="InuTranslateBusiness">Business</string>
     <string name="InuTranslateCasual">Conversational</string>
     <string name="InuTranslateChatControls">Per-chat translation</string>
