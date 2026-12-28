@@ -358,7 +358,8 @@ object GhostHelper {
         } else when (kind) {
             SuppressKind.READ -> hides(InuConfig.GHOST_HIDE_READ)
             SuppressKind.TYPING -> hides(InuConfig.GHOST_HIDE_TYPING)
-            SuppressKind.ONLINE -> isGhostActive() && InuConfig.GHOST_PRESENCE_MODE.value == InuConfig.GhostPresenceModeItem.HIDDEN
+            SuppressKind.ONLINE -> isGhostActive() && InuConfig.GHOST_PRESENCE_MODE.value == InuConfig.GhostPresenceModeItem.HIDDEN &&
+                !desu.inugram.helpers.telegator.TrueOnlineHelper.hasAny()
             SuppressKind.VOICE_READ -> hides(InuConfig.GHOST_HIDE_VOICE_READ)
             SuppressKind.STORY_READ -> hides(InuConfig.GHOST_HIDE_STORY_READ)
             SuppressKind.POST_VIEW -> hides(InuConfig.GHOST_HIDE_POST_VIEWS)
@@ -395,7 +396,8 @@ object GhostHelper {
     private const val ROW_READ = 0
     private const val ROW_TYPING = 1
     private const val ROW_LIVE = 2
-    private const val ROW_MARK_READ = 3
+    private const val ROW_TRUE_ONLINE = 3
+    private const val ROW_MARK_READ = 4
 
     // entiny: chat/profile menu entry -- per-chat read, typing and live overrides plus mark-as-read when reads are hidden
     @JvmStatic
@@ -410,14 +412,27 @@ object GhostHelper {
             LocaleController.formatString(R.string.InuGhostOverrideTyping, overrideLabel(o.typing)),
             LocaleController.formatString(R.string.InuGhostOverrideLive, overrideLabel(o.live)),
         )
+        val hasTrueOnlineRow = dialogId > 0L
+        if (hasTrueOnlineRow) {
+            val enabled = desu.inugram.helpers.telegator.TrueOnlineHelper.isEnabled(dialogId)
+            rows.add(if (enabled) "Share true online: ON" else "Share true online: OFF")
+        }
+        val markReadRowIndex = rows.size
         if (!DialogObject.isEncryptedDialog(dialogId) && shouldSuppress(dialogId, SuppressKind.READ, account)) rows.add(LocaleController.getString(R.string.InuMarkChatAsRead))
         fragment.showDialog(
             AlertDialog.Builder(context, fragment.resourceProvider)
                 .setTitle(LocaleController.getString(R.string.InuGhostMode))
                 .setItems(rows.toTypedArray()) { _, which ->
-                    when (which) {
-                        ROW_READ, ROW_TYPING, ROW_LIVE -> pickOverrideState(fragment, dialogId, which, onChanged)
-                        ROW_MARK_READ -> {
+                    when {
+                        which == ROW_READ || which == ROW_TYPING || which == ROW_LIVE -> pickOverrideState(fragment, dialogId, which, onChanged)
+                        hasTrueOnlineRow && which == ROW_TRUE_ONLINE -> {
+                            val next = !desu.inugram.helpers.telegator.TrueOnlineHelper.isEnabled(dialogId)
+                            desu.inugram.helpers.telegator.TrueOnlineHelper.setEnabled(account, dialogId, next, fragment)
+                            NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.mainUserInfoChanged)
+                            postInterfacesUpdate()
+                            onChanged?.run()
+                        }
+                        which == markReadRowIndex -> {
                             if (!InuHooks.isCurrentSlot(account, generation)) return@setItems
                             markDialogAsRead(account, dialogId)
                             BulletinFactory.of(fragment)
@@ -903,6 +918,10 @@ object GhostHelper {
     // entiny: do not touch MessagesController.ignoreSetOnline because ChatActivity uses it to gate local read marking
     @JvmStatic
     fun syncPresence(account: Int) {
+        if (desu.inugram.helpers.telegator.TrueOnlineHelper.hasAny()) {
+            if (shouldStayOnline(account)) sendStatus(account, offline = false)
+            return
+        }
         if (!hidesPresence()) return
         sendStatus(account, offline = true)
     }
@@ -950,7 +969,8 @@ object GhostHelper {
     }
 
     private fun hidesPresence(): Boolean = InuConfig.GHOST_MODE_ENABLED.value &&
-        InuConfig.GHOST_PRESENCE_MODE.value != InuConfig.GhostPresenceModeItem.NORMAL
+        InuConfig.GHOST_PRESENCE_MODE.value != InuConfig.GhostPresenceModeItem.NORMAL &&
+        !desu.inugram.helpers.telegator.TrueOnlineHelper.hasAny()
 
     private const val OFFLINE_REASSERT_DELAY_MS = 2500L
 }

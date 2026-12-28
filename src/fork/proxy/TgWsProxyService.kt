@@ -264,19 +264,21 @@ class TgWsProxyService : Service() {
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            // Remove legacy visible channel so the new silent channel takes effect cleanly.
+            runCatching { manager?.deleteNotificationChannel("tgwsproxy_channel") }
             val channel = NotificationChannel(
                 CHANNEL_ID,
                 "Built-in TG-WS Proxy",
-                NotificationManager.IMPORTANCE_LOW
+                NotificationManager.IMPORTANCE_NONE
             ).apply {
-                description = "Keeps the built-in Telegram WebSocket proxy running"
+                description = "Keeps the built-in Telegram WebSocket proxy running silently"
                 setShowBadge(false)
                 setSound(null, null)
                 enableVibration(false)
                 enableLights(false)
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                lockscreenVisibility = Notification.VISIBILITY_SECRET
             }
-            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             manager?.createNotificationChannel(channel)
         }
     }
@@ -328,12 +330,12 @@ class TgWsProxyService : Service() {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
             .setWhen(notificationStartedAtMs.takeIf { it > 0L } ?: System.currentTimeMillis())
             .setShowWhen(false)
-            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_DEFERRED)
 
         builder.setSmallIcon(R.drawable.notification)
 
@@ -460,7 +462,7 @@ class TgWsProxyService : Service() {
         const val ACTION_RESTART = "desu.inugram.proxy.tgws.RESTART"
         const val EXTRA_OPEN_PROXY = "open_proxy"
 
-        const val CHANNEL_ID = "tgwsproxy_channel"
+        const val CHANNEL_ID = "tgwsproxy_silent_channel"
         private const val NOTIFICATION_ID = 1443
 
         private const val REQ_STOP = 100
