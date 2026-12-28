@@ -23,7 +23,7 @@ import kotlin.math.min
  * and dialog list cells. Honors [InuConfig.SHOW_ONLINE_INDICATOR] and [InuConfig.MATERIAL3_ONLINE_DOTS].
  */
 object OnlineDotHelper {
-    private const val ANIM_DURATION_MS = 150f
+    private const val ANIM_DURATION_MS = 350f
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val headerAnim = WeakHashMap<View, AnimState>()
