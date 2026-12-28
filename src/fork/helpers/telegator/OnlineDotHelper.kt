@@ -13,6 +13,7 @@ import android.widget.FrameLayout
 import desu.inugram.InuConfig
 import org.telegram.messenger.AndroidUtilities.dp
 import org.telegram.messenger.ImageReceiver
+import org.telegram.messenger.LocaleController
 import org.telegram.messenger.MessageObject
 import org.telegram.messenger.MessagesController
 import org.telegram.messenger.NotificationCenter
@@ -31,15 +32,18 @@ import kotlin.math.min
  * In chat headers, attaches a real hardware-accelerated [ChatOnlineDotView] directly to the
  * `ChatAvatarContainer` (instead of drawing inside `dispatchDraw`), listens to
  * [NotificationCenter.updateInterfaces], and schedules an exact expiry timer so the dot animates
- * smoothly (350ms) even on a completely static conversation screen.
+ * smoothly (650ms) even on a completely static conversation screen.
  */
 object OnlineDotHelper {
-    private const val ANIM_DURATION_MS = 350L
+    private const val ANIM_DURATION_MS = 650L
     private const val VIEW_TAG = "telegator_online_dot_view"
 
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val headerViews = WeakHashMap<ViewGroup, ChatOnlineDotView>()
+    private val onlineFlagBuffer = object : ThreadLocal<BooleanArray>() {
+        override fun initialValue(): BooleanArray = BooleanArray(1)
+    }
 
     @JvmStatic
     fun getDotColor(resourcesProvider: Theme.ResourcesProvider?): Int {
@@ -56,9 +60,17 @@ object OnlineDotHelper {
     fun isUserOnline(account: Int, user: TLRPC.User?): Boolean {
         if (!InuConfig.SHOW_ONLINE_INDICATOR.value) return false
         if (user == null || user.bot || user.self || UserObject.isDeleted(user)) return false
-        val now = ConnectionsManager.getInstance(account).currentTime
-        if (user.status != null && user.status.expires > now) return true
-        return MessagesController.getInstance(account).onlinePrivacy.containsKey(user.id)
+        if (user.status is TLRPC.TL_userStatusOffline) return false
+        val isOnline = onlineFlagBuffer.get() ?: BooleanArray(1)
+        isOnline[0] = false
+        LocaleController.formatUserStatus(account, user, isOnline, null)
+        return isOnline[0]
+    }
+
+    private fun resolveUser(account: Int, fragment: ChatActivity?): TLRPC.User? {
+        val current = fragment?.currentUser ?: return null
+        if (account < 0) return current
+        return MessagesController.getInstance(account).getUser(current.id) ?: current
     }
 
     @JvmStatic
@@ -147,7 +159,7 @@ object OnlineDotHelper {
             acc: Int,
             rp: Theme.ResourcesProvider?,
         ) {
-            val user = fragment.currentUser
+            val user = resolveUser(acc, fragment)
             val uid = user?.id ?: 0L
             val changedUser = uid != boundUserId || acc != account
             if (account != acc && observerAttached) detachObserver()
@@ -165,7 +177,7 @@ object OnlineDotHelper {
 
             if (changedUser) {
                 animator?.cancel()
-                val onlineNow = isUserOnline(account, user)
+                val onlineNow = avatar.visibility == VISIBLE && isUserOnline(account, user)
                 currentOnline = onlineNow
                 val s = if (onlineNow) 1f else 0f
                 scaleX = s
@@ -214,6 +226,9 @@ object OnlineDotHelper {
             val inset = dp(3.5f) * s
             translationX = right - size + inset
             translationY = bottom - size + inset
+            if (currentOnline && animator?.isRunning != true && visibility != VISIBLE) {
+                visibility = VISIBLE
+            }
         }
 
         override fun didReceivedNotification(id: Int, acc: Int, vararg args: Any?) {
@@ -227,11 +242,7 @@ object OnlineDotHelper {
         fun updateStatus(animated: Boolean) {
             val fragment = fragmentRef?.get() ?: return
             val avatar = avatarRef?.get() ?: return
-            val user = if (fragment.currentUser != null && account >= 0) {
-                MessagesController.getInstance(account).getUser(fragment.currentUser.id) ?: fragment.currentUser
-            } else {
-                null
-            }
+            val user = resolveUser(account, fragment)
             val onlineNow = avatar.visibility == VISIBLE && isUserOnline(account, user)
             scheduleExpiryCheck(user)
             positionOverAvatar()
@@ -271,11 +282,21 @@ object OnlineDotHelper {
 
         private fun scheduleExpiryCheck(user: TLRPC.User?) {
             removeCallbacks(expiryRunnable)
-            if (user == null || user.status == null || account < 0) return
+            if (user == null || account < 0) return
             val now = ConnectionsManager.getInstance(account).currentTime
-            val diffSec = user.status.expires - now
-            if (diffSec in 1..600) {
-                postDelayed(expiryRunnable, diffSec * 1000L + 250L)
+            var soonestDiffSec = Int.MAX_VALUE
+            val statusExpires = user.status?.expires ?: 0
+            if (statusExpires > now) {
+                val d = statusExpires - now
+                if (d in 1..600 && d < soonestDiffSec) soonestDiffSec = d
+            }
+            val privacyExpires = MessagesController.getInstance(account).onlinePrivacy[user.id] ?: 0
+            if (privacyExpires > now) {
+                val d = privacyExpires - now
+                if (d in 1..600 && d < soonestDiffSec) soonestDiffSec = d
+            }
+            if (soonestDiffSec != Int.MAX_VALUE) {
+                postDelayed(expiryRunnable, soonestDiffSec * 1000L + 250L)
             }
         }
 
