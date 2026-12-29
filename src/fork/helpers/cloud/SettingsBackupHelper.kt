@@ -34,6 +34,33 @@ object SettingsBackupHelper {
 
     internal const val STOCK_PREF_NAME = "mainconfig"
     internal const val THEME_PREF_NAME = "themeconfig"
+    internal const val NOTIF_PREF_NAME = "Notifications"
+    private val NOTIF_BG_KEYS = setOf(
+        "pushConnection",
+        "pushService",
+    )
+    private val EXTRA_PREF_NAMES = listOf(
+        "telegator_features",
+        "telegator_true_online",
+        "telegator_db_sync",
+        "tgwsproxy_prefs",
+        "contact_custom_emojis",
+        "inu_local_names",
+        "inu_local_reactions",
+        "inugram_folder_tags",
+    )
+    private val EXTRA_PREF_EXCLUDED_KEYS: Map<String, Set<String>> = mapOf(
+        "telegator_db_sync" to setOf("vault_dialog_id", "vault_title", "auto_backup_last_ts"),
+        "tgwsproxy_prefs" to setOf("secret"),
+    )
+    private val SECRET_KEY_REGEX = Regex("(secret|token|api_?key|password|passwd|auth|cookie)", RegexOption.IGNORE_CASE)
+
+    private fun isExtraPrefKeyAllowed(prefName: String, key: String): Boolean {
+        if (SECRET_KEY_REGEX.containsMatchIn(key)) return false
+        val excluded = EXTRA_PREF_EXCLUDED_KEYS[prefName]
+        return excluded == null || key !in excluded
+    }
+
     private val THEME_KEYS = setOf(
         "lastDayTheme",
         "lastDarkTheme",
@@ -50,37 +77,9 @@ object SettingsBackupHelper {
         "autoNightCityName",
         "autoNightLastSunCheckDay",
     )
-    private val STOCK_KEY_TYPES: Map<String, InuConfig.PrefType> = mapOf(
-        "direct_share" to InuConfig.PrefType.BOOL,
-        "inappCamera" to InuConfig.PrefType.BOOL,
-        "fons_size" to InuConfig.PrefType.INT,
-        "bubbleRadius" to InuConfig.PrefType.INT,
-        "iv_font_size" to InuConfig.PrefType.INT,
-        "allowBigEmoji" to InuConfig.PrefType.BOOL,
-        "streamMedia" to InuConfig.PrefType.BOOL,
-        "saveStreamMedia" to InuConfig.PrefType.BOOL,
-        "pauseMusicOnRecord" to InuConfig.PrefType.BOOL,
-        "streamAllVideo" to InuConfig.PrefType.BOOL,
-        "streamMkv" to InuConfig.PrefType.BOOL,
-        "suggestStickers" to InuConfig.PrefType.INT,
-        "sortContactsByName" to InuConfig.PrefType.BOOL,
-        "sortFilesByName" to InuConfig.PrefType.BOOL,
-        "loopStickers" to InuConfig.PrefType.BOOL,
-        "disableVoiceAudioEffects" to InuConfig.PrefType.BOOL,
-        "ChatSwipeAction" to InuConfig.PrefType.INT,
-        "useThreeLinesLayout" to InuConfig.PrefType.BOOL,
-        "archiveHidden" to InuConfig.PrefType.BOOL,
-        "distanceSystemType" to InuConfig.PrefType.INT,
-        "mapPreviewType" to InuConfig.PrefType.INT,
-        "repeatMode" to InuConfig.PrefType.INT,
-        "shuffleMusic" to InuConfig.PrefType.BOOL,
-        "playOrderReversed" to InuConfig.PrefType.BOOL,
-        "raise_to_speak" to InuConfig.PrefType.BOOL,
-        // entiny: reset doNotTranslate keys because _changed permanently disables device-locale fallback
-        "translate_button_restricted_languages" to InuConfig.PrefType.STRING_SET,
-        "translate_button_restricted_languages_changed" to InuConfig.PrefType.BOOL,
-        "translate_button_restricted_languages_version" to InuConfig.PrefType.INT,
-    )
+    // Stock Telegram mainconfig settings are intentionally excluded; only Background Connection
+    // (Notifications.xml: pushConnection/pushService) and Telegator theme/feature prefs are exported.
+    private val STOCK_KEY_TYPES: Map<String, InuConfig.PrefType> = emptyMap()
 
     private val STOCK_LEGACY_NAMES = mapOf(
         "direct_share" to "directShare",
@@ -128,6 +127,8 @@ object SettingsBackupHelper {
         val stricterArchive: StricterArchiveLimits?,
         val plugins: List<SettingsArchive.Plugin> = emptyList(),
         val themePuts: Map<String, Any> = emptyMap(),
+        val notifPuts: Map<String, Boolean> = emptyMap(),
+        val extraPuts: Map<String, Map<String, Any>> = emptyMap(),
     ) {
         fun withoutStricterArchive(): ImportPlan {
             val limits = stricterArchive ?: return this
@@ -184,6 +185,8 @@ object SettingsBackupHelper {
             null
         }
         val themeSub = (root.opt("stock") as? JSONObject)?.optJSONObject(THEME_PREF_NAME)
+        val notifSub = (root.opt("stock") as? JSONObject)?.optJSONObject(NOTIF_PREF_NAME)
+        val extraSub = root.optJSONObject("extra_prefs")
 
         val byKey = HashMap<String, InuConfig.Item<*>>(InuConfig.items.size)
         for (item in InuConfig.items) {
@@ -243,14 +246,61 @@ object SettingsBackupHelper {
             }
         }
 
+        val diffNotif = LinkedHashMap<String, Boolean>()
+        if (notifSub != null) {
+            val notifSnap = InuPrefs.of(NOTIF_PREF_NAME).all
+            for (k in NOTIF_BG_KEYS) {
+                if (!notifSub.has(k)) continue
+                val v = notifSub.opt(k) as? Boolean ?: continue
+                if (notifSnap[k] != v) diffNotif[k] = v
+            }
+        }
+
+        val diffExtra = LinkedHashMap<String, Map<String, Any>>()
+        var extraChangedCount = 0
+        if (extraSub != null) {
+            for (prefName in EXTRA_PREF_NAMES) {
+                val obj = extraSub.optJSONObject(prefName) ?: continue
+                val snap = InuPrefs.of(prefName).all
+                val puts = LinkedHashMap<String, Any>()
+                for (rawKey in obj.keys()) {
+                    val (k, typeSuffix) = stripTypeSuffix(rawKey)
+                    if (!isExtraPrefKeyAllowed(prefName, k)) continue
+                    val raw = obj.opt(rawKey)
+                    if (raw == null || raw === JSONObject.NULL) continue
+                    val decoded: Any? = when {
+                        raw is Boolean -> raw
+                        raw is String -> raw
+                        raw is JSONArray -> readStringSet(raw)
+                        typeSuffix == "long" && raw is Number -> raw.toLong()
+                        typeSuffix == "float" && raw is Number -> raw.toFloat().takeIf { it.isFinite() }
+                        raw is Int -> raw
+                        raw is Long -> if (raw in Int.MIN_VALUE..Int.MAX_VALUE) raw.toInt() else raw
+                        raw is Number -> raw.toFloat().takeIf { it.isFinite() }
+                        else -> null
+                    }
+                    if (decoded == null) continue
+                    val cur = snap[k]
+                    val same = if (cur is Set<*> && decoded is Set<*>) cur == decoded else cur == decoded
+                    if (!same) {
+                        puts[k] = decoded
+                        extraChangedCount++
+                    }
+                }
+                if (puts.isNotEmpty()) diffExtra[prefName] = puts
+            }
+        }
+
         val mergePlan = ImportPlan(
             inuPuts = diffInu,
             inuRemovals = emptySet(),
             stockPuts = diffStock,
             stockRemovals = emptySet(),
-            changedCount = diffInu.size + diffStock.size + diffTheme.size,
+            changedCount = diffInu.size + diffStock.size + diffTheme.size + diffNotif.size + extraChangedCount,
             stricterArchive = detectStricterArchive(diffInu, inuSnap),
             themePuts = diffTheme,
+            notifPuts = diffNotif,
+            extraPuts = diffExtra,
         )
 
         val hasV2Defaults = root.optString("defaults_profile") == "v2"
@@ -282,9 +332,11 @@ object SettingsBackupHelper {
             inuRemovals = replaceInuRemovals,
             stockPuts = diffStock,
             stockRemovals = replaceStockRemovals,
-            changedCount = replaceInuPuts.size + replaceInuRemovalChanges + diffStock.size + replaceStockRemovals.size + diffTheme.size,
+            changedCount = replaceInuPuts.size + replaceInuRemovalChanges + diffStock.size + replaceStockRemovals.size + diffTheme.size + diffNotif.size + extraChangedCount,
             stricterArchive = detectStricterArchive(replaceInuPuts, inuSnap),
             themePuts = diffTheme,
+            notifPuts = diffNotif,
+            extraPuts = diffExtra,
         )
 
         return ParseResult.Ok(mergePlan, replacePlan)
@@ -432,14 +484,36 @@ object SettingsBackupHelper {
                 else -> {}
             }
         }
+        val notifJson = JSONObject()
+        for ((k, v) in InuPrefs.of(NOTIF_PREF_NAME).all) {
+            if (k in NOTIF_BG_KEYS && v is Boolean) notifJson.put(k, v)
+        }
+        val extraRoot = JSONObject()
+        for (prefName in EXTRA_PREF_NAMES) {
+            val obj = JSONObject()
+            for ((k, v) in InuPrefs.of(prefName).all) {
+                if (!isExtraPrefKeyAllowed(prefName, k)) continue
+                when (v) {
+                    is Boolean, is Int, is String -> obj.put(k, v)
+                    is Long -> obj.put(typedKey(k, v), v)
+                    is Float -> if (v.isFinite()) obj.put(typedKey(k, v), v)
+                    is Double -> if (v.isFinite()) obj.put(typedKey(k, v.toFloat()), v.toFloat())
+                    is Set<*> -> obj.put(k, JSONArray(v.filterIsInstance<String>().sorted()))
+                    else -> {}
+                }
+            }
+            if (obj.length() > 0) extraRoot.put(prefName, obj)
+        }
         val root = JSONObject()
         root.put("version", FORMAT_VERSION)
         root.put("exported_at", System.currentTimeMillis())
         root.put("app_version", BuildVars.BUILD_VERSION_STRING)
         root.put("values", values)
+        if (extraRoot.length() > 0) root.put("extra_prefs", extraRoot)
         val stockRoot = JSONObject()
         if (sub.length() > 0) stockRoot.put(STOCK_PREF_NAME, sub)
         if (themeJson.length() > 0) stockRoot.put(THEME_PREF_NAME, themeJson)
+        if (notifJson.length() > 0) stockRoot.put(NOTIF_PREF_NAME, notifJson)
         if (stockRoot.length() > 0) root.put("stock", stockRoot)
         return root.toString(2)
     }
@@ -498,7 +572,9 @@ object SettingsBackupHelper {
         val hasInu = plan.inuPuts.isNotEmpty() || plan.inuRemovals.isNotEmpty()
         val hasStock = plan.stockPuts.isNotEmpty() || plan.stockRemovals.isNotEmpty()
         val hasTheme = plan.themePuts.isNotEmpty()
-        if (!hasInu && !hasStock && !hasTheme) return true
+        val hasNotif = plan.notifPuts.isNotEmpty()
+        val hasExtra = plan.extraPuts.isNotEmpty()
+        if (!hasInu && !hasStock && !hasTheme && !hasNotif && !hasExtra) return true
 
         val inuPrefs = InuConfig.prefs
         val inuBackup = if (hasInu) snapshotAffected(inuPrefs, plan.inuPuts.keys, plan.inuRemovals) else null
@@ -532,6 +608,20 @@ object SettingsBackupHelper {
                 }
             }
             themeEditor.commit()
+        }
+        if (hasNotif) {
+            val notifEditor = InuPrefs.of(NOTIF_PREF_NAME).edit()
+            for ((k, v) in plan.notifPuts) {
+                notifEditor.putBoolean(k, v)
+            }
+            notifEditor.commit()
+        }
+        if (hasExtra) {
+            for ((prefName, puts) in plan.extraPuts) {
+                val editor = InuPrefs.of(prefName).edit()
+                for ((k, v) in puts) putTyped(editor, k, v)
+                editor.commit()
+            }
         }
         return true
     }
@@ -785,6 +875,19 @@ object SettingsBackupHelper {
             if (ok) {
                 InuConfig.migrateDialogsFab()
                 if (plan.themePuts.isNotEmpty() || InuConfig.MONET_STYLE.key in plan.inuPuts || InuConfig.MONET_PRESET_COLOR.key in plan.inuPuts) {
+                    val themeSnap = InuPrefs.of(THEME_PREF_NAME).all
+                    val targetName = (plan.themePuts["lastDarkTheme"] as? String)
+                        ?: (plan.themePuts["lastDayTheme"] as? String)
+                        ?: (themeSnap["lastDarkTheme"] as? String)
+                        ?: (themeSnap["lastDayTheme"] as? String)
+                    val targetTheme = targetName?.let { Theme.getTheme(it) } ?: Theme.getActiveTheme()
+                    if (targetTheme != null) {
+                        val isNight = targetTheme.isDark() || Theme.isCurrentThemeNight()
+                        Theme.applyTheme(targetTheme, isNight)
+                        org.telegram.messenger.NotificationCenter.getGlobalInstance().postNotificationName(
+                            org.telegram.messenger.NotificationCenter.needSetDayNightTheme, targetTheme, isNight, null, -1
+                        )
+                    }
                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
                         desu.inugram.helpers.theme.MonetHelper.onStyleChanged()
                     }

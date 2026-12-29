@@ -89,8 +89,14 @@ object SmartSettingsSearch {
         Entry(
             "backup-export",
             "Export settings",
-            "Exports all Telegator settings including stock mainconfig, Telegram themes, Monet style, and preset color.",
-            listOf("export settings", "share settings", "copy settings", "theme backup", "send settings"),
+            "Exports every non-secret Telegator setting (inugram.xml, extra_prefs feature XMLs, themeconfig, Monet style/preset color) plus Telegram Background Connection only. Excludes other stock settings, tokens, API keys, sessions, and databases.",
+            listOf("export settings", "share settings", "copy settings", "theme backup", "send settings", "full backup", "extra prefs"),
+        ),
+        Entry(
+            "background-connection",
+            "Background connection",
+            "Telegram Notifications & Sounds background connection flags (pushConnection, pushService) included in full settings backup/restore.",
+            listOf("background connection", "push service", "keep alive", "push connection", "notifications background"),
         ),
         Entry(
             "m3-design-system",
