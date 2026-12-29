@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import kotlinx.coroutines.CoroutineScope
@@ -19,6 +20,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.ApplicationLoader
@@ -31,21 +33,25 @@ import org.telegram.messenger.SharedConfig
 import org.telegram.tgnet.ConnectionsManager
 import org.telegram.ui.LaunchActivity
 import org.telegram.utils.proxy.ProxySettings
+import java.util.Locale
 
 /**
- * Lean foreground service keeping the built-in TG-WS Proxy alive while the
- * app task exists in Recents, without holding permanent wakelocks or polling
- * a hidden notification.
+ * Foreground service keeping the built-in TG-WS Proxy alive with WakeLock
+ * refresh and periodic live traffic notification updates.
  */
 class TgWsProxyService : Service() {
 
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var statsJob: Job? = null
+    private var wakeLockJob: Job? = null
     private var commandJob: Job? = null
 
     @Volatile
     private var stopInProgress = false
     private var notificationStartedAtMs: Long = 0L
     private var lastNotificationContent: String = ""
+    private var lastNotificationAtMs: Long = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -58,12 +64,7 @@ class TgWsProxyService : Service() {
             ACTION_RESTART -> handleRestartAction()
             ACTION_START, null -> handleStartAction()
         }
-        return START_NOT_STICKY
-    }
-
-    override fun onTaskRemoved(rootIntent: Intent?) {
-        stopForTaskRemoval()
-        super.onTaskRemoved(rootIntent)
+        return START_REDELIVER_INTENT
     }
 
     private fun handleStartAction() {
@@ -82,6 +83,10 @@ class TgWsProxyService : Service() {
 
         startForegroundCompat(buildNotification(initialText))
         lastNotificationContent = initialText
+        lastNotificationAtMs = System.currentTimeMillis()
+
+        acquireWakeLock()
+        startLoops()
 
         if (TgWsProxyBridge.getState() == TgWsProxyBridge.State.STOPPED) {
             commandJob = serviceScope.launch {
@@ -102,6 +107,7 @@ class TgWsProxyService : Service() {
                     delay(ERROR_STOP_DELAY_MS)
                     ensureActive()
                     if (!stopInProgress && TgWsProxyBridge.getState() == TgWsProxyBridge.State.STOPPED) {
+                        releaseWakeLock()
                         stopForegroundAndSelf()
                     }
                 }
@@ -143,6 +149,8 @@ class TgWsProxyService : Service() {
         }
         stopInProgress = true
         commandJob?.cancel()
+        statsJob?.cancel()
+        wakeLockJob?.cancel()
 
         commandJob = serviceScope.launch {
             ensureActive()
@@ -159,27 +167,9 @@ class TgWsProxyService : Service() {
             if (!stopInProgress) {
                 return@launch
             }
+            releaseWakeLock()
             stopForegroundAndSelf()
         }
-    }
-
-    /**
-     * Stops the proxy engine when the user swipes Telegator away from Recents,
-     * keeping the user's saved TG-WS config intact so reopening the app
-     * reconnects seamlessly.
-     */
-    private fun stopForTaskRemoval() {
-        if (stopInProgress) {
-            return
-        }
-        stopInProgress = true
-        commandJob?.cancel()
-        try {
-            TgWsProxyBridge.stop(this@TgWsProxyService)
-        } catch (t: Throwable) {
-            FileLog.e("TgWsProxyService: failed to stop proxy on task removal", t)
-        }
-        stopForegroundAndSelf()
     }
 
     private fun disableActiveTgWsProxyCleanly() {
@@ -202,6 +192,48 @@ class TgWsProxyService : Service() {
             TgWsProxyHelper.applyProxyToTelegram(this, cfg.bindIp, result.boundPort, result.secretWithPrefix)
         } catch (t: Throwable) {
             FileLog.e("TgWsProxyService: failed to sync restarted proxy", t)
+        }
+    }
+
+    private fun startLoops() {
+        if (wakeLockJob?.isActive != true) {
+            wakeLockJob = serviceScope.launch {
+                while (isActive && !stopInProgress) {
+                    delay(WAKELOCK_REFRESH_MS)
+                    refreshWakeLock()
+                }
+            }
+        }
+
+        if (statsJob?.isActive != true) {
+            statsJob = serviceScope.launch {
+                while (isActive && !stopInProgress) {
+                    delay(STATS_UPDATE_MS)
+                    if (TgWsProxyBridge.getState() == TgWsProxyBridge.State.RUNNING && !stopInProgress) {
+                        try {
+                            val rawStats = TgWsProxyBridge.getStats()
+                            if (rawStats.isNotEmpty()) {
+                                val upRaw = extractStat(rawStats, "up=")
+                                val downRaw = extractStat(rawStats, "down=")
+                                val activeRaw = extractStat(rawStats, "active=")
+                                val totalBytes = parseHumanBytes(upRaw) + parseHumanBytes(downRaw)
+                                val active = activeRaw.toIntOrNull() ?: 0
+                                val port = TgWsProxyBridge.getBoundPort()
+                                val text = String.format(
+                                    Locale.US,
+                                    "127.0.0.1:%d • %s • %d active",
+                                    port,
+                                    formatBytes(totalBytes),
+                                    active
+                                )
+                                updateNotification(text)
+                            }
+                        } catch (t: Throwable) {
+                            FileLog.w("TgWsProxyService: stats update failed: ${t.message}")
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -311,10 +343,17 @@ class TgWsProxyService : Service() {
     }
 
     private fun updateNotification(content: String, force: Boolean = false) {
-        if (!force && content == lastNotificationContent) {
-            return
+        val now = System.currentTimeMillis()
+        if (!force) {
+            if (content == lastNotificationContent) {
+                return
+            }
+            if (lastNotificationAtMs != 0L && now - lastNotificationAtMs < STATS_UPDATE_MS) {
+                return
+            }
         }
         lastNotificationContent = content
+        lastNotificationAtMs = now
         try {
             val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             manager?.notify(NOTIFICATION_ID, buildNotification(content))
@@ -323,13 +362,94 @@ class TgWsProxyService : Service() {
         }
     }
 
+    private fun acquireWakeLock() {
+        try {
+            if (wakeLock?.isHeld == true) {
+                return
+            }
+            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+            wakeLock = pm.newWakeLock(
+                PowerManager.PARTIAL_WAKE_LOCK,
+                "TgWsProxy::ServiceWakeLock"
+            ).apply {
+                setReferenceCounted(false)
+                acquire(WAKELOCK_TIMEOUT_MS)
+            }
+        } catch (t: Throwable) {
+            FileLog.w("TgWsProxyService: failed to acquire WakeLock: ${t.message}")
+        }
+    }
+
+    private fun refreshWakeLock() {
+        try {
+            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+            wakeLock?.let {
+                if (it.isHeld) {
+                    it.release()
+                }
+            }
+            wakeLock = pm.newWakeLock(
+                PowerManager.PARTIAL_WAKE_LOCK,
+                "TgWsProxy::ServiceWakeLock"
+            ).apply {
+                setReferenceCounted(false)
+                acquire(WAKELOCK_TIMEOUT_MS)
+            }
+        } catch (t: Throwable) {
+            FileLog.w("TgWsProxyService: failed to refresh WakeLock: ${t.message}")
+        }
+    }
+
+    private fun releaseWakeLock() {
+        try {
+            wakeLock?.let {
+                if (it.isHeld) {
+                    it.release()
+                }
+            }
+        } catch (t: Throwable) {
+            FileLog.w("TgWsProxyService: failed to release WakeLock: ${t.message}")
+        }
+        wakeLock = null
+    }
+
     private fun formatRunningText(port: Int): String {
         return if (port > 0) "Running on 127.0.0.1:$port" else "Running"
+    }
+
+    private fun extractStat(stats: String, key: String): String {
+        val idx = stats.indexOf(key)
+        if (idx == -1) return "0B"
+        val start = idx + key.length
+        val end = stats.indexOf(' ', start)
+        return if (end == -1) stats.substring(start) else stats.substring(start, end)
+    }
+
+    private fun parseHumanBytes(raw: String): Double {
+        val num = raw.replace(Regex("[^0-9.]"), "").toDoubleOrNull() ?: 0.0
+        val upper = raw.uppercase(Locale.US)
+        return when {
+            upper.endsWith("TB") || upper.endsWith("T") -> num * 1024.0 * 1024.0 * 1024.0 * 1024.0
+            upper.endsWith("GB") || upper.endsWith("G") -> num * 1024.0 * 1024.0 * 1024.0
+            upper.endsWith("MB") || upper.endsWith("M") -> num * 1024.0 * 1024.0
+            upper.endsWith("KB") || upper.endsWith("K") -> num * 1024.0
+            else -> num
+        }
+    }
+
+    private fun formatBytes(bytes: Double): String {
+        if (bytes < 1024.0) return String.format(Locale.US, "%.0fB", bytes)
+        if (bytes < 1024.0 * 1024.0) return String.format(Locale.US, "%.1fKB", bytes / 1024.0)
+        if (bytes < 1024.0 * 1024.0 * 1024.0) return String.format(Locale.US, "%.1fMB", bytes / (1024.0 * 1024.0))
+        return String.format(Locale.US, "%.2fGB", bytes / (1024.0 * 1024.0 * 1024.0))
     }
 
     override fun onDestroy() {
         stopInProgress = true
         commandJob?.cancel()
+        statsJob?.cancel()
+        wakeLockJob?.cancel()
+        releaseWakeLock()
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -349,6 +469,9 @@ class TgWsProxyService : Service() {
         private const val REQ_OPEN = 101
         private const val REQ_RESTART = 102
 
+        private const val WAKELOCK_TIMEOUT_MS = 30L * 60 * 1000
+        private const val WAKELOCK_REFRESH_MS = 25L * 60 * 1000
+        private const val STATS_UPDATE_MS = 3_000L
         private const val ERROR_STOP_DELAY_MS = 3_000L
     }
 }
