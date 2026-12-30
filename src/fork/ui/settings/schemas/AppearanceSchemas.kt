@@ -119,7 +119,6 @@ internal object AppearanceSchemas {
                     InuConfig.FROSTBITE_TRANSPARENCY,
                     R.string.InuFrostbiteTransparency,
                     R.string.InuFrostbiteTransparencyInfo,
-                    slug = "frostbite-transparency",
                     onChange = { page, _ -> page.rebuildSoft() },
                 )
                 slider(
@@ -127,7 +126,6 @@ internal object AppearanceSchemas {
                     R.string.InuFrostbiteBlurIntensity,
                     10f, 100f, 5f,
                     visible = { InuConfig.FROSTBITE_TRANSPARENCY.value },
-                    slug = "frostbite-blur-intensity",
                 )
                 boolGroup(
                     "non-island-ui", R.string.InuNonIslandUI,
