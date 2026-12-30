@@ -235,6 +235,81 @@ internal object ChatMessageMenuLayout {
         return popupY - reserve
     }
 
+    data class MenuPlacement(
+        val menuTop: Int,
+        val menuMaxHeight: Int,
+        val bubbleOffsetY: Int,
+        val placedAbove: Boolean,
+    )
+
+    /**
+     * Single shared 3-case message menu placement calculator (used by both classic and iOS menus):
+     * 1. Fits strictly below (>= totalNeeded, or >= minMenuHeight with more room below).
+     * 2. Fits strictly above (>= totalNeeded or >= minMenuHeight).
+     * 3. Neither side fits >= minMenuHeight:
+     *    - If [canMoveBubble] is true (Option A, iOS overlay): shift the pressed bubble snapshot up
+     *      using unclipped [rawMsgBottom] so the full menu fits underneath without overlapping.
+     *    - Otherwise (Option B, classic fallback): pin to [visibleBottom], cap at ~50% of usable height.
+     */
+    fun computeMenuPlacement(
+        topBound: Int,
+        visibleBottom: Int,
+        rawMsgTop: Int,
+        rawMsgBottom: Int,
+        menuNaturalHeight: Int,
+        reactionsHeight: Int = 0,
+        gap: Int = AndroidUtilities.dp(8f),
+        minMenuHeight: Int = AndroidUtilities.dp(144f),
+        canMoveBubble: Boolean = false,
+    ): MenuPlacement {
+        val usable = (visibleBottom - topBound).coerceAtLeast(1)
+        val totalNeeded = (menuNaturalHeight + reactionsHeight).coerceAtLeast(1)
+        val clippedTop = rawMsgTop.coerceIn(topBound, visibleBottom)
+        val clippedBottom = rawMsgBottom.coerceIn(topBound, visibleBottom)
+
+        val spaceBelow = (visibleBottom - (clippedBottom + gap)).coerceAtLeast(0)
+        val spaceAbove = ((clippedTop - gap) - topBound).coerceAtLeast(0)
+
+        if (spaceBelow >= totalNeeded || (spaceBelow >= minMenuHeight && spaceBelow >= spaceAbove)) {
+            return MenuPlacement(
+                menuTop = clippedBottom + gap,
+                menuMaxHeight = minOf(totalNeeded, spaceBelow).coerceAtLeast(1),
+                bubbleOffsetY = 0,
+                placedAbove = false,
+            )
+        }
+
+        if (spaceAbove >= totalNeeded || spaceAbove >= minMenuHeight) {
+            val h = minOf(totalNeeded, spaceAbove).coerceAtLeast(1)
+            return MenuPlacement(
+                menuTop = (clippedTop - gap - h).coerceAtLeast(topBound),
+                menuMaxHeight = h,
+                bubbleOffsetY = 0,
+                placedAbove = true,
+            )
+        }
+
+        if (canMoveBubble) {
+            val h = minOf(totalNeeded, usable).coerceAtLeast(1)
+            val bubbleOffsetY = minOf(0, visibleBottom - h - gap - rawMsgBottom)
+            val shiftedBottom = rawMsgBottom + bubbleOffsetY
+            return MenuPlacement(
+                menuTop = (shiftedBottom + gap).coerceIn(topBound, (visibleBottom - h).coerceAtLeast(topBound)),
+                menuMaxHeight = h,
+                bubbleOffsetY = bubbleOffsetY,
+                placedAbove = false,
+            )
+        }
+
+        val h = minOf(totalNeeded, maxOf(minMenuHeight, usable / 2)).coerceAtMost(usable).coerceAtLeast(1)
+        return MenuPlacement(
+            menuTop = (visibleBottom - h).coerceAtLeast(topBound),
+            menuMaxHeight = h,
+            bubbleOffsetY = 0,
+            placedAbove = false,
+        )
+    }
+
     // entiny: async translate/plugin rows change height after stock's measure, and edge-to-edge contentView includes the nav bar
     fun fitClassicMessageMenu(
         container: ChatScrimPopupContainerLayout,
@@ -288,6 +363,7 @@ internal object ChatMessageMenuLayout {
         val naturalHeight = container.measuredHeight
 
         var top = desiredTop
+        val placedAbove = top + naturalHeight > visibleBottom && (desiredTop - topBound) > (visibleBottom - desiredTop)
         if (top + naturalHeight > visibleBottom) {
             top = maxOf(topBound, visibleBottom - naturalHeight)
         }
@@ -300,7 +376,10 @@ internal object ChatMessageMenuLayout {
         val finalMaxHeight = (visibleBottom - finalPopupY).coerceAtLeast(1)
         container.setMaxHeight(finalMaxHeight)
         if (naturalHeight > availHeight) {
-            moveQuickRowToTop()
+            // Keep the quick-action row on the edge facing the bubble (top when menu is below; bottom when above).
+            if (!placedAbove) {
+                moveQuickRowToTop()
+            }
             capPopupLayoutHeight(container, popupLayout, availHeight)
         }
         val swipeBack = popupLayout.swipeBack

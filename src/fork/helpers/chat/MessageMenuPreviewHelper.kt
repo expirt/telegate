@@ -302,38 +302,48 @@ object MessageMenuPreviewHelper {
             val barBelow = reactions?.isTop == true
             viewTop = viewportTop + if (barBelow) 0 else reactionsInset
             viewBottom = viewportBottom - if (barBelow) reactionsInset else 0
+            val placement = ChatMessageMenuLayout.computeMenuPlacement(
+                topBound = Math.round(viewTop),
+                visibleBottom = Math.round(viewBottom),
+                rawMsgTop = Math.round(originalTop),
+                rawMsgBottom = Math.round(originalTop + postHeight),
+                menuNaturalHeight = menuHeight,
+                reactionsHeight = 0,
+                gap = dp(8f),
+                minMenuHeight = minOf(menuHeight, dp(144f)),
+                canMoveBubble = true,
+            )
+            val menuAbove = placement.placedAbove
+            val room = placement.menuMaxHeight.coerceAtLeast(1)
+            if (menuHeight > room) {
+                // Keep quick-action row on the edge facing the bubble (top when below; bottom when above).
+                if (!menuAbove) {
+                    ChatHelper.moveQuickRowToTop()
+                }
+                menu.setMaxHeight(room)
+                reserveInfoBox(menu, room, widthSpec)
+                menu.measure(widthSpec, View.MeasureSpec.makeMeasureSpec(room, View.MeasureSpec.AT_MOST))
+                menuWidth = menu.measuredWidth
+                menuHeight = menu.measuredHeight
+            }
             val total = postHeight + menuHeight
             val available = (viewBottom - viewTop).coerceAtLeast(1f)
-            val menuAbove = reactions == null && originalTop + total > viewBottom &&
-                originalTop - menuHeight >= viewTop &&
-                originalTop + postHeight <= viewBottom
-
             if (menuAbove) {
                 minScroll = 0f
                 viewTop = originalTop
                 scroll = 0f
-            } else if (total <= available) {
-                minScroll = 0f
-                val columnTop = originalTop.coerceIn(viewTop, viewBottom - total)
-                viewTop = columnTop
+                shift = 0f
+            } else if (placement.bubbleOffsetY < 0) {
+                // Option A: slide pressed bubble snapshot up using unclipped msgBottom.
+                minScroll = minOf(0f, available - total)
                 scroll = 0f
+                shift = placement.bubbleOffsetY.toFloat()
             } else {
-                val minimumMenu = minOf(menuHeight, dp(MIN_MENU_HEIGHT_DP) + measureInfoHeight(menu, widthSpec))
-                val previewBudget = (available - minimumMenu).coerceAtLeast(0f)
-                val visiblePost = minOf(postHeight, maxOf(available * 0.25f, dp(120f).toFloat()), previewBudget)
-                val room = Math.round(available - visiblePost).coerceAtLeast(1)
-                if (menuHeight > room) {
-                    ChatHelper.moveQuickRowToTop()
-                    menu.setMaxHeight(room)
-                    reserveInfoBox(menu, room, widthSpec)
-                    menu.measure(widthSpec, View.MeasureSpec.makeMeasureSpec(room, View.MeasureSpec.AT_MOST))
-                    menuWidth = menu.measuredWidth
-                    menuHeight = menu.measuredHeight
-                }
-                minScroll = minOf(0f, available - postHeight - menuHeight)
-                scroll = if (oldScroll > oldMinScroll) oldScroll.coerceIn(minScroll, 0f) else minScroll
+                minScroll = 0f
+                viewTop = originalTop
+                scroll = 0f
+                shift = 0f
             }
-            shift = viewTop + scroll - originalTop
 
             val viewportLeft = listLeft + dp(6f)
             val viewportRight = listLeft + viewportWidth - dp(6f)
@@ -342,7 +352,7 @@ object MessageMenuPreviewHelper {
 
             view.setMenuPosition(
                 location[0] + Math.round(menuLeft),
-                location[1] + Math.round(if (menuAbove) viewTop - menuHeight else viewTop + postHeight),
+                location[1] + placement.menuTop,
                 location[1] + Math.round(viewBottom),
             )
             menu.pivotX = if (message.isOutOwner) (menuWidth - card.paddingRight).toFloat() else card.paddingLeft.toFloat()
