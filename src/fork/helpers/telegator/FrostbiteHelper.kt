@@ -88,12 +88,34 @@ object FrostbiteHelper {
         }
     }
 
+    private fun isChatMessageScrimPopup(content: View?): Boolean {
+        if (content == null) return false
+        val cls = content.javaClass.name
+        if (cls.endsWith("ChatScrimPopupContainerLayout") ||
+            cls.contains("MessageMenu") ||
+            cls.contains("ScrimPopup")
+        ) return true
+        if (content is android.view.ViewGroup) {
+            for (i in 0 until content.childCount) {
+                val childCls = content.getChildAt(i)?.javaClass?.name ?: continue
+                if (childCls.endsWith("ChatScrimPopupContainerLayout") ||
+                    childCls.contains("MessageMenu") ||
+                    childCls.contains("ScrimPopup")
+                ) return true
+            }
+        }
+        return false
+    }
+
     @JvmStatic
     fun applyToPopup(window: PopupWindow?, content: View?) {
         if (!isEnabled() || window == null) return
+        val target = content ?: window.contentView ?: return
+        // Chat message scrim popups already blur everything EXCEPT the tapped message (text/media/GIF/sticker/emoji).
+        // Adding window-level FLAG_BLUR_BEHIND would blur the crisp tapped message itself too.
+        if (isChatMessageScrimPopup(target)) return
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val target = content ?: window.contentView ?: return
                 target.post {
                     try {
                         val root = target.rootView ?: return@post

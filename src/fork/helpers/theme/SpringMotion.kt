@@ -18,7 +18,7 @@ import kotlin.math.exp
 import kotlin.math.sin
 
 object SpringMotion {
-    private const val DECAY = 6.0
+    private const val DECAY = 8.5
     private const val FREQUENCY = 2.0 * PI
     private val peak = response(0.5)
     private val end = response(1.0)
