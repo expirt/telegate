@@ -373,13 +373,14 @@ object MessageMenuPreviewHelper {
             if (reactionsHeight > 0) {
                 val reactionsLeft = (if (message.isOutOwner) postRight - view.reactionsWidth else postLeft)
                     .coerceIn(viewportLeft, maxOf(viewportLeft, viewportRight - view.reactionsWidth))
+                val reactionsTop = if (barBelow) {
+                    minOf(placement.menuTop + menuHeight + dp(4f), Math.round(viewportBottom) - reactionsHeight)
+                } else {
+                    maxOf(Math.round(viewportTop), placement.menuTop - reactionsHeight - dp(4f))
+                }
                 view.setReactionsPosition(
                     location[0] + Math.round(reactionsLeft),
-                    location[1] + Math.round(
-                        if (!barBelow) viewTop - reactionsHeight - dp(4f)
-                        else if (minScroll < 0f) viewBottom + dp(4f)
-                        else viewTop + postHeight + menuHeight + dp(4f),
-                    ),
+                    location[1] + reactionsTop,
                 )
             }
             content.invalidate()
