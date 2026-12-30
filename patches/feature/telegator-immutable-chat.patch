@@ -20,7 +20,7 @@ diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java b/TMe
 index 0000003..0000004 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
-@@ -3990,7 +3990,10 @@ public class ChatActivity extends BaseFragment implements
+@@ -3990,6 +3990,9 @@ public class ChatActivity extends BaseFragment implements
                          }, getResourceProvider());
                          return;
                      }
@@ -30,7 +30,7 @@ index 0000003..0000004 100644
                      AlertsCreator.createClearOrDeleteDialogAlert(ChatActivity.this, id == clear_history, currentChat, currentUser, currentEncryptedChat != null, true, false, canDeleteHistory, (param) -> desu.inugram.helpers.security.BiometricHelper.gate(getParentActivity(), (id == clear_history || currentChat == null || param) && desu.inugram.InuConfig.BIOMETRIC_CONFIRM_DELETE_CHAT.getValue(), () -> {
                          if (id == clear_history && ChatObject.isChannel(currentChat) && (!currentChat.megagroup || ChatObject.isPublic(currentChat))) {
                              getMessagesController().deleteDialog(dialog_id, 2, param);
-@@ -8908,6 +8911,9 @@ public class ChatActivity extends BaseFragment implements
+@@ -8908,5 +8911,8 @@ public class ChatActivity extends BaseFragment implements
                  } else {
                      boolean canDeleteHistory = chatInfo != null && chatInfo.can_delete_channel;
 +                    if (desu.inugram.helpers.telegator.ImmutableChatHelper.checkAndWarn(ChatActivity.this, dialog_id)) {
