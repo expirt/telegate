@@ -42,6 +42,7 @@ object SettingsBackupHelper {
     private val EXTRA_PREF_NAMES = listOf(
         "telegator_features",
         "telegator_true_online",
+        "telegator_immutable_chats",
         "telegator_db_sync",
         "tgwsproxy_prefs",
         "contact_custom_emojis",

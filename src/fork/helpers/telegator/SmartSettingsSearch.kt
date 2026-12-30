@@ -105,6 +105,12 @@ object SmartSettingsSearch {
             listOf("debug logs", "extended logs", "trace", "folders log", "diagnostics", "snapshot"),
         ),
         Entry(
+            "immutable-chat",
+            "Lock chat (Immutable)",
+            "Toggle from Profile 3-dot menu to block a chat from being deleted or cleared, showing 'This chat is immutable'.",
+            listOf("immutable", "lock chat", "prevent delete", "protect chat", "cannot delete"),
+        ),
+        Entry(
             "m3-design-system",
             "Design system (Expressive 3 / Material Design 3)",
             "Collapsible selector in Material 3 settings to switch between classic Material Design 3 (20dp/4dp corners) and Expressive 3 connected sculpted corners (26dp/6dp, wider gap).",

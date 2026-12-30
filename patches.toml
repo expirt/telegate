@@ -4106,3 +4106,8 @@ message = "Round custom emoji corners proportionally everywhere in AnimatedEmoji
 author = "Telegator expirt@users.noreply.github.com"
 date = "2026-12-28T12:25:00Z"
 message = "Draw Material 3 online dots on group message sender avatars and dialog list cells."
+
+[patches."feature/telegator-immutable-chat.patch"]
+author = "Telegator expirt@users.noreply.github.com"
+date = "2026-12-30T18:10:00Z"
+message = "Add per-chat immutable lock in ProfileActivity 3-dot menu and block chat deletion."

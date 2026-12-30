@@ -47,6 +47,7 @@ This document tracks every setting preference store included in or excluded from
 | `background-connection` | Telegram Background Connection | `Notifications.xml`: `pushConnection`, `pushService` |
 | `extra-debug-logs` | Extended feature tracing (`[TRACE]`) | `inugram.xml`: `extra_debug_logs` *(excluded from portable backup)* |
 | `dump-snapshot` | Dump full diagnostic snapshot | `DiagnosticTracer.kt` |
+| `immutable-chat` | Lock chat (Immutable) in Profile 3-dot menu | `telegator_immutable_chats.xml`: `dialog_ids` |
 | `backup-settings-open` | Backup & reset page | `BackupSettingsActivity.kt` |
 | `db-auto-backup` | Automatic background DB backups | `telegator_db_sync.xml`: `auto_backup_interval_ms` |
 | `db-backup-vault` | Backup vault channel | `telegator_db_sync.xml`: `vault_dialog_id`, `vault_title` *(excluded from portable backup)* |
