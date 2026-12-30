@@ -193,7 +193,7 @@ class RadialReactionOverlay(
             val cy = top + barH / 2f
             val selected = i == selectedIndex
             if (selected) {
-                canvas.drawCircle(cx, cy, dp(20f), highlightPaint)
+                canvas.drawCircle(cx, cy, dp(20f).toFloat(), highlightPaint)
             }
             textPaint.textSize = dp(if (selected) 26f else 20f).toFloat()
             val fm = textPaint.fontMetrics
@@ -221,8 +221,8 @@ class RadialReactionOverlay(
         @JvmStatic
         fun loadPinnedEmojis(): List<String> {
             return try {
-                val raw = InuConfig.PINNED_REACTIONS.value
-                if (raw.isBlank()) return FALLBACK_EMOJIS
+                val raw = InuConfig.prefs.getString("pinned_reactions", null)
+                if (raw.isNullOrBlank()) return FALLBACK_EMOJIS
                 val arr = JSONArray(raw)
                 val out = ArrayList<String>(arr.length())
                 for (i in 0 until arr.length()) {

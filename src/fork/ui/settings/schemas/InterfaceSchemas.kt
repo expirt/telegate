@@ -198,7 +198,7 @@ internal object InterfaceSchemas {
                         R.string.InuTapHoldActionReactionBar,
                         R.string.InuTapHoldActionRadial,
                     ),
-                    onChange = { page, _ -> page.rebuildSoft() },
+                    onChange = { page -> page.rebuildSoft() },
                 )
                 slider(
                     InuConfig.TAP_HOLD_REACTION_MS,
