@@ -56,6 +56,15 @@ class DebugSettingsActivity : SettingsPageActivity() {
                     InuConfig.LOGS_REDACT.value,
                 )
             )
+            items.add(
+                mkTwoLineCheckItem(
+                    TOGGLE_EXTRA_DEBUG_LOGS,
+                    R.string.InuExtraDebugLogs,
+                    R.string.InuExtraDebugLogsInfo,
+                    InuConfig.EXTRA_DEBUG_LOGS.value,
+                )
+            )
+            items.add(UItem.asButton(BUTTON_DUMP_SNAPSHOT, R.drawable.entiny_terminal, LocaleController.getString(R.string.InuLogsDumpSnapshot)))
             items.add(UItem.asCustom(getOrCreateLogsRow()))
             items.add(UItem.asCustom(getOrCreateHeapRow()))
         }
@@ -77,6 +86,27 @@ class DebugSettingsActivity : SettingsPageActivity() {
     override fun onClick(item: UItem, view: View, position: Int, x: Float, y: Float) {
         when (item.id) {
             TOGGLE_LOGS_REDACT -> view.updateSettingsCheck(InuConfig.LOGS_REDACT.toggle())
+
+            TOGGLE_EXTRA_DEBUG_LOGS -> {
+                val on = InuConfig.EXTRA_DEBUG_LOGS.toggle()
+                view.updateSettingsCheck(on)
+                desu.inugram.helpers.telegator.DiagnosticTracer.sync()
+                if (on) {
+                    BulletinFactory.of(this).createSimpleBulletin(
+                        R.raw.chats_infotip,
+                        LocaleController.getString(R.string.InuLogsSnapshotDumped)
+                    ).show()
+                }
+            }
+
+            BUTTON_DUMP_SNAPSHOT -> {
+                desu.inugram.helpers.telegator.DiagnosticTracer.dumpSnapshot("manual")
+                refreshLogsSize()
+                BulletinFactory.of(this).createSimpleBulletin(
+                    R.raw.chats_infotip,
+                    LocaleController.getString(R.string.InuLogsSnapshotDumped)
+                ).show()
+            }
 
             TOGGLE_SETTINGS_WEB_LINKS -> {
                 view.updateSettingsCheck(InuConfig.SETTINGS_WEB_LINKS.toggle())
@@ -178,6 +208,7 @@ class DebugSettingsActivity : SettingsPageActivity() {
 
     private fun setLogsEnabled(enabled: Boolean, view: View) {
         LogsHelper.setEnabled(enabled)
+        desu.inugram.helpers.telegator.DiagnosticTracer.sync()
         (view as? TextCheckCell)?.isChecked = enabled
         if (enabled) refreshLogsSize()
         listView?.adapter?.update(true)
@@ -293,6 +324,8 @@ class DebugSettingsActivity : SettingsPageActivity() {
     companion object {
         private val TOGGLE_LOGS_ENABLED = InuUtils.generateId()
         private val TOGGLE_LOGS_REDACT = InuUtils.generateId()
+        private val TOGGLE_EXTRA_DEBUG_LOGS = InuUtils.generateId()
+        private val BUTTON_DUMP_SNAPSHOT = InuUtils.generateId()
         private val BUTTON_COPY_SYSINFO = InuUtils.generateId()
         private val TOGGLE_SETTINGS_WEB_LINKS = InuUtils.generateId()
 
@@ -308,6 +341,8 @@ class DebugSettingsActivity : SettingsPageActivity() {
                 SearchRegistry.Entry("copy-system-info", R.string.InuLogsCopySystemInfo, BUTTON_COPY_SYSINFO),
                 SearchRegistry.Entry("logs-enabled", R.string.InuLogsEnabled, TOGGLE_LOGS_ENABLED),
                 SearchRegistry.Entry("logs-redact", R.string.InuLogsRedact, TOGGLE_LOGS_REDACT),
+                SearchRegistry.Entry("extra-debug-logs", R.string.InuExtraDebugLogs, TOGGLE_EXTRA_DEBUG_LOGS),
+                SearchRegistry.Entry("dump-snapshot", R.string.InuLogsDumpSnapshot, BUTTON_DUMP_SNAPSHOT),
                 SearchRegistry.Entry("settings-web-links", R.string.InuSettingsWebLinks, TOGGLE_SETTINGS_WEB_LINKS),
             ),
         )

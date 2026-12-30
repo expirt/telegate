@@ -99,6 +99,12 @@ object SmartSettingsSearch {
             listOf("background connection", "push service", "keep alive", "push connection", "notifications background"),
         ),
         Entry(
+            "extra-debug-logs",
+            "Extended feature tracing",
+            "Log folders/filters, online status, proxy, connection, Ghost Mode, and theme changes to diagnose bugs live via FileLog/logcat.",
+            listOf("debug logs", "extended logs", "trace", "folders log", "diagnostics", "snapshot"),
+        ),
+        Entry(
             "m3-design-system",
             "Design system (Expressive 3 / Material Design 3)",
             "Collapsible selector in Material 3 settings to switch between classic Material Design 3 (20dp/4dp corners) and Expressive 3 connected sculpted corners (26dp/6dp, wider gap).",

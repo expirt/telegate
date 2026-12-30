@@ -1300,6 +1300,10 @@
     <string name="InuLogsPrivacyText">Writes technical logs (up to 25 MB, clearable anytime). They may include account and chat IDs — share only with people you trust.</string>
     <string name="InuLogsPrivacyTitle">Enable debug mode?</string>
     <string name="InuLogsRedact">Redact sensitive data</string>
+    <string name="InuExtraDebugLogs">Extended feature tracing</string>
+    <string name="InuExtraDebugLogsInfo">Logs folders/filters, online status, proxy, connection, Ghost Mode, and theme changes to diagnose bugs.</string>
+    <string name="InuLogsDumpSnapshot">Dump full diagnostic snapshot</string>
+    <string name="InuLogsSnapshotDumped">Diagnostic snapshot written to log</string>
     <string name="InuLogsRedactInfo">Replace phone numbers, IDs, tokens, IPs and usernames in logs with stable placeholders as they are written</string>
     <string name="InuLogsGcFinished">Garbage collection finished</string>
     <string name="InuLogsRunGc">Run garbage collection</string>

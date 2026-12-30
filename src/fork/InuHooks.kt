@@ -435,6 +435,7 @@ object InuHooks {
         CrashReporter.maybeShowReportSheet(launchActivity)
         desu.inugram.helpers.accounts.BotAccountHelper.ensurePolling()
         desu.inugram.helpers.LogsHelper.trimIfNeeded()
+        desu.inugram.helpers.telegator.DiagnosticTracer.sync()
         ProxyVpnHelper.reconcile()
         DrawerHelper.refreshUpdateState()
         desu.inugram.helpers.security.GhostHelper.syncPresence(org.telegram.messenger.UserConfig.selectedAccount)
