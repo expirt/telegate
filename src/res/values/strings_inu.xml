@@ -1202,6 +1202,7 @@
     <string name="InuIosChatsTabFirstFolderInfo">Tapping the selected Chats tab returns to the first folder before scrolling up.</string>
     <string name="InuIosInputAppearance">Appearance (iOS)</string>
     <string name="InuIosMessageMenu">iOS-style message menu</string>
+    <string name="InuIosMessageMenuAnim">Menu animation duration</string>
     <string name="InuIosUI">iOS design</string>
     <string name="InuFrostbiteTransparency">Frostbite transparency</string>
     <string name="InuFrostbiteTransparencyInfo">Apply frosted translucent glass blur behind popup menus, dropdowns, and dialogs.</string>

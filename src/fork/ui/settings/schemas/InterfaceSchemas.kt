@@ -190,7 +190,7 @@ internal object InterfaceSchemas {
                 )
                 toggle(InuConfig.DISABLE_SWIPE_TO_HIDE_GENERAL_TOPIC, R.string.InuDisableSwipeToHideGeneralTopic)
                 toggle(InuConfig.DIALOG_AVATAR_OPENS_PROFILE, R.string.InuDialogAvatarOpensProfile, R.string.InuDialogAvatarOpensProfileInfo)
-                selector(
+                choice(
                     InuConfig.TAP_HOLD_ACTION,
                     R.string.InuTapHoldAction,
                     listOf(

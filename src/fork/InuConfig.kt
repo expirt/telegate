@@ -637,6 +637,7 @@ object InuConfig {
     @JvmField val TAP_HOLD_ACTION = intFlag("tap_hold_action", 0)
     @JvmField val TAP_HOLD_REACTION_MS = intFlag("tap_hold_reaction_ms", 1000)
     @JvmField val TAP_HOLD_SELECT_MS = intFlag("tap_hold_select_ms", 1500)
+    @JvmField val IOS_MESSAGE_MENU_ANIM_MS = intFlag("ios_message_menu_anim_ms", 260)
     @JvmField val STICKER_SIZE = floatFlag("sticker_size", 14.0f)
     @JvmField val STICKER_SHAPE = intFlag("sticker_shape", 0)
     @JvmField val SMALL_GIFS = flag("small_gifs")

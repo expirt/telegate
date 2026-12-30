@@ -207,17 +207,29 @@ object MessageMenuPreviewHelper {
             window.setLayoutInScreen(true)
             window.width = ViewGroup.LayoutParams.MATCH_PARENT
             window.height = ViewGroup.LayoutParams.MATCH_PARENT
+            val animMs = InuConfig.IOS_MESSAGE_MENU_ANIM_MS.value.coerceIn(80, 600).toLong()
+            val fadeMs = (animMs * 0.7f).toLong().coerceAtLeast(60L)
             menu.alpha = 0f
-            val enter = menu.animate().alpha(1f).setDuration(180)
+            val enter = menu.animate().alpha(1f).setDuration(fadeMs)
             if (SpringMotion.menuEnabled()) {
                 enter.setInterpolator(SpringMotion.CURVE)
+                enterScale = ObjectAnimator.ofPropertyValuesHolder(
+                    menu,
+                    PropertyValuesHolder.ofFloat(View.SCALE_X, 0.90f, 1f),
+                    PropertyValuesHolder.ofFloat(View.SCALE_Y, 0.90f, 1f),
+                ).apply {
+                    duration = animMs
+                    interpolator = SpringMotion.SPATIAL
+                    start()
+                }
+            } else {
                 enterScale = ObjectAnimator.ofPropertyValuesHolder(
                     menu,
                     PropertyValuesHolder.ofFloat(View.SCALE_X, 0.94f, 1f),
                     PropertyValuesHolder.ofFloat(View.SCALE_Y, 0.94f, 1f),
                 ).apply {
-                    duration = 260L
-                    interpolator = SpringMotion.SPATIAL
+                    duration = animMs
+                    interpolator = android.view.animation.DecelerateInterpolator(2f)
                     start()
                 }
             }

@@ -53,6 +53,7 @@ This document tracks every setting preference store included in or excluded from
 | `tap-hold-action` | Tap and hold action (Default / Reaction bar / Radial ring) | `inugram.xml`: `tap_hold_action` |
 | `tap-hold-reaction-ms` | Reaction bar hold duration slider (200–2000ms) | `inugram.xml`: `tap_hold_reaction_ms` |
 | `tap-hold-select-ms` | Select / menu hold duration slider (200–2000ms) | `inugram.xml`: `tap_hold_select_ms` |
+| `ios-message-menu-anim-ms` | iOS message menu animation slider (80–600ms) | `inugram.xml`: `ios_message_menu_anim_ms` |
 | `backup-settings-open` | Backup & reset page | `BackupSettingsActivity.kt` |
 | `db-auto-backup` | Automatic background DB backups | `telegator_db_sync.xml`: `auto_backup_interval_ms` |
 | `db-backup-vault` | Backup vault channel | `telegator_db_sync.xml`: `vault_dialog_id`, `vault_title` *(excluded from portable backup)* |

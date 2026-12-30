@@ -134,6 +134,11 @@ internal object ChatSchemas {
                 InuConfig.IOS_MESSAGE_MENU_SWIPE, R.string.InuMessageMenuSwipe, R.string.InuMessageMenuSwipeInfo,
                 visible = { InuConfig.IOS_MESSAGE_MENU.value },
             )
+            slider(
+                InuConfig.IOS_MESSAGE_MENU_ANIM_MS, R.string.InuIosMessageMenuAnim,
+                80f, 600f, 20f,
+                visible = { InuConfig.IOS_MESSAGE_MENU.value },
+            )
             splitCheck("selection-process-text", R.string.InuSelectionProcessText, R.string.InuSelectionProcessTextInfo, InuConfig.SELECTION_PROCESS_TEXT) {
                 ProcessTextActivity()
             }
