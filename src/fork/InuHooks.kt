@@ -225,10 +225,13 @@ object InuHooks {
                 ) return@runOnUIThread
                 readyGenerations.set(account, generation + 1)
                 ArchiveCache.onSlotReady(account, generation)
-                MessagesController.getInstance(account).sortDialogs(null)
+                val mc = MessagesController.getInstance(account)
+                mc.sortDialogs(null)
                 val center = NotificationCenter.getInstance(account)
                 center.postNotificationName(NotificationCenter.dialogsNeedReload)
-                center.postNotificationName(NotificationCenter.dialogFiltersUpdated)
+                if (mc.dialogFiltersLoaded && mc.dialogFilters.isNotEmpty()) {
+                    center.postNotificationName(NotificationCenter.dialogFiltersUpdated)
+                }
                 RecentChatsHelper.notifyChanged()
                 PresenceHelper.onSlotReady(account, generation)
                 PresenceHelper.pruneIfNeeded(account)
