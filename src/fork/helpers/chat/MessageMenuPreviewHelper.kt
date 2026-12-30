@@ -312,8 +312,11 @@ object MessageMenuPreviewHelper {
             val reactionsInset = if (reactionsHeight > 0) reactionsHeight + dp(4f) else 0
 
             val barBelow = reactions?.isTop == true
-            viewTop = viewportTop + if (barBelow) 0 else reactionsInset
-            viewBottom = viewportBottom - if (barBelow) reactionsInset else 0
+            // Always reserve reactionsInset on both outer bounds so whichever side computeMenuPlacement
+            // picks (above or below), the reactions bar always fits cleanly on the outer edge without
+            // overlapping either the menu card or the tapped message.
+            viewTop = viewportTop + reactionsInset
+            viewBottom = viewportBottom - reactionsInset
             val placement = ChatMessageMenuLayout.computeMenuPlacement(
                 topBound = Math.round(viewTop),
                 visibleBottom = Math.round(viewBottom),
