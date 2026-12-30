@@ -190,28 +190,6 @@ internal object InterfaceSchemas {
                 )
                 toggle(InuConfig.DISABLE_SWIPE_TO_HIDE_GENERAL_TOPIC, R.string.InuDisableSwipeToHideGeneralTopic)
                 toggle(InuConfig.DIALOG_AVATAR_OPENS_PROFILE, R.string.InuDialogAvatarOpensProfile, R.string.InuDialogAvatarOpensProfileInfo)
-                choice(
-                    InuConfig.TAP_HOLD_ACTION,
-                    R.string.InuTapHoldAction,
-                    listOf(
-                        R.string.InuTapHoldActionDefault,
-                        R.string.InuTapHoldActionReactionBar,
-                        R.string.InuTapHoldActionRadial,
-                    ),
-                    onChange = { page -> page.rebuildSoft() },
-                )
-                slider(
-                    InuConfig.TAP_HOLD_REACTION_MS,
-                    R.string.InuTapHoldReactionDelay,
-                    200f, 2000f, 50f,
-                    visible = { InuConfig.TAP_HOLD_ACTION.value != 0 },
-                )
-                slider(
-                    InuConfig.TAP_HOLD_SELECT_MS,
-                    R.string.InuTapHoldSelectDelay,
-                    200f, 2000f, 50f,
-                    visible = { InuConfig.TAP_HOLD_ACTION.value != 0 },
-                )
             }
             section(R.string.AccActionChatPreview) {
                 toggle(InuConfig.INTERACTIVE_CHAT_PREVIEW, R.string.InuDisableChatPreviewExpand, R.string.InuDisableChatPreviewExpandInfo)

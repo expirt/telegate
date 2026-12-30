@@ -2167,12 +2167,6 @@
     <string name="InuShareAllProxies">Share all</string>
     <string name="InuPublicPhotoMark">public photo</string>
     <string name="InuPullDownAction">Pull-down action</string>
-    <string name="InuTapHoldAction">Tap and hold action</string>
-    <string name="InuTapHoldActionDefault">Default</string>
-    <string name="InuTapHoldActionReactionBar">Reaction bar</string>
-    <string name="InuTapHoldActionRadial">Radial reaction ring</string>
-    <string name="InuTapHoldReactionDelay">Reaction bar hold duration</string>
-    <string name="InuTapHoldSelectDelay">Select / menu hold duration</string>
     <string name="InuPullDownActionDisabled">Disabled</string>
     <string name="InuPullDownActionDisabledInfo">The archive is moved to the menu</string>
     <string name="InuPullDownActionOpenArchive">Open archive</string>

@@ -117,12 +117,6 @@ object SmartSettingsSearch {
             listOf("frostbite", "glass blur", "frosted blur", "menu blur", "transparency", "popup blur", "blur intensity"),
         ),
         Entry(
-            "tap-hold-action",
-            "Tap and hold action",
-            "Choose Default, Reaction bar (slide left/right), or Radial reaction ring around your finger with customizable 200-2000ms hold duration sliders.",
-            listOf("tap and hold", "long press", "reaction bar", "radial reaction", "circle reaction", "hold duration", "select delay"),
-        ),
-        Entry(
             "m3-design-system",
             "Design system (Expressive 3 / Material Design 3)",
             "Collapsible selector in Material 3 settings to switch between classic Material Design 3 (20dp/4dp corners) and Expressive 3 connected sculpted corners (26dp/6dp, wider gap).",

@@ -373,17 +373,15 @@ object MessageMenuPreviewHelper {
             if (reactionsHeight > 0) {
                 val reactionsLeft = (if (message.isOutOwner) postRight - view.reactionsWidth else postLeft)
                     .coerceIn(viewportLeft, maxOf(viewportLeft, viewportRight - view.reactionsWidth))
+                // Always place reactions bar on the OUTER edge of the menu (opposite the message bubble)
+                // so it never sits between the menu and the tapped message.
                 val gapPx = dp(4f)
                 val belowY = placement.menuTop + menuHeight + gapPx
                 val aboveY = placement.menuTop - reactionsHeight - gapPx
-                val fitsBelow = belowY + reactionsHeight <= Math.round(viewportBottom)
-                val fitsAbove = aboveY >= Math.round(viewportTop)
-                val reactionsTop = if (barBelow) {
-                    if (fitsBelow || !fitsAbove) minOf(belowY, Math.round(viewportBottom) - reactionsHeight)
-                    else maxOf(Math.round(viewportTop), aboveY)
+                val reactionsTop = if (menuAbove) {
+                    maxOf(Math.round(viewportTop), aboveY)
                 } else {
-                    if (fitsAbove || !fitsBelow) maxOf(Math.round(viewportTop), aboveY)
-                    else minOf(belowY, Math.round(viewportBottom) - reactionsHeight)
+                    minOf(belowY, Math.round(viewportBottom) - reactionsHeight)
                 }
                 view.setReactionsPosition(
                     location[0] + Math.round(reactionsLeft),
