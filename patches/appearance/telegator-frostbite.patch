@@ -1,0 +1,26 @@
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBarPopupWindow.java b/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBarPopupWindow.java
+index 0000001..0000002 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBarPopupWindow.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBarPopupWindow.java
+@@ -370,5 +370,6 @@ public class ActionBarPopupWindow extends PopupWindow {
+         @Override
+         public void setBackgroundDrawable(Drawable drawable) {
++            drawable = desu.inugram.helpers.telegator.FrostbiteHelper.wrapPopupDrawable(this, drawable);
+             backgroundColor = Color.WHITE;
+             backgroundDrawable = drawable;
+             if (backgroundDrawable != null) {
+@@ -922,6 +923,7 @@ public class ActionBarPopupWindow extends PopupWindow {
+     public void showAsDropDown(View anchor, int xoff, int yoff) {
+         if (!inu_filterDirectMenu(anchor)) return;
+         try {
+             super.showAsDropDown(anchor, xoff, yoff);
++            desu.inugram.helpers.telegator.FrostbiteHelper.applyToPopup(this, getContentView());
+             registerListener(anchor);
+         } catch (Exception e) {
+@@ -1112,5 +1114,6 @@ public class ActionBarPopupWindow extends PopupWindow {
+     public void showAtLocation(View parent, int gravity, int x, int y) {
+         if (!inu_filterDirectMenu(parent)) return;
+         super.showAtLocation(parent, gravity, x, y);
++        desu.inugram.helpers.telegator.FrostbiteHelper.applyToPopup(this, getContentView());
+         unregisterListener();
+     }

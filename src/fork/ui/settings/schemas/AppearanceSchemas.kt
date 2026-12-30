@@ -115,6 +115,20 @@ internal object AppearanceSchemas {
                         if (InuConfig.IOS_BOTTOM_NAVIGATION_BAR in changed) page.showRestartBulletin()
                     },
                 )
+                toggle(
+                    InuConfig.FROSTBITE_TRANSPARENCY,
+                    R.string.InuFrostbiteTransparency,
+                    R.string.InuFrostbiteTransparencyInfo,
+                    slug = "frostbite-transparency",
+                    onChange = { page, _ -> page.rebuildSoft() },
+                )
+                slider(
+                    InuConfig.FROSTBITE_BLUR_INTENSITY,
+                    R.string.InuFrostbiteBlurIntensity,
+                    10f, 100f, 5f,
+                    visible = { InuConfig.FROSTBITE_TRANSPARENCY.value },
+                    slug = "frostbite-blur-intensity",
+                )
                 boolGroup(
                     "non-island-ui", R.string.InuNonIslandUI,
                     R.string.InuNonIslandFoldersBar to InuConfig.NON_ISLAND_FOLDERS_BAR,

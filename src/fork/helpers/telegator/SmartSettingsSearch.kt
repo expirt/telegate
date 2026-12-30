@@ -111,6 +111,12 @@ object SmartSettingsSearch {
             listOf("immutable", "lock chat", "prevent delete", "protect chat", "cannot delete"),
         ),
         Entry(
+            "frostbite-transparency",
+            "Frostbite transparency",
+            "Apply frosted translucent glass blur behind popup menus, dropdowns, and dialogs with a collapsible blur intensity slider.",
+            listOf("frostbite", "glass blur", "frosted blur", "menu blur", "transparency", "popup blur", "blur intensity"),
+        ),
+        Entry(
             "m3-design-system",
             "Design system (Expressive 3 / Material Design 3)",
             "Collapsible selector in Material 3 settings to switch between classic Material Design 3 (20dp/4dp corners) and Expressive 3 connected sculpted corners (26dp/6dp, wider gap).",

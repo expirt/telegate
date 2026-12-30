@@ -3,6 +3,8 @@ package desu.inugram.helpers.pillstack.pills
 import android.annotation.SuppressLint
 import android.content.Context
 import desu.inugram.helpers.pillstack.PillType
+import desu.inugram.proxy.TgWsProxyBridge
+import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.LocaleController
 import org.telegram.messenger.NotificationCenter
 import org.telegram.messenger.R
@@ -20,6 +22,9 @@ class ProxyPill(context: Context, resourcesProvider: Theme.ResourcesProvider?) :
     BasePill(context, resourcesProvider), NotificationCenter.NotificationCenterDelegate {
 
     private var lastAccount = 0
+    @Volatile private var cachedTgwsPingMs: Long = -1L
+    @Volatile private var lastTgwsPingAtMs: Long = 0L
+    @Volatile private var tgwsPingInFlight: Boolean = false
 
     init {
         setupPill(startPaddingDp = 8f, endPaddingDp = 10f, iconGapDp = 2f)
@@ -54,12 +59,26 @@ class ProxyPill(context: Context, resourcesProvider: Theme.ResourcesProvider?) :
 
     override fun onUpdateData(force: Boolean) {
         val enabled = SharedConfig.isProxyEnabled()
+        val tgwsRunning = TgWsProxyBridge.getState() == TgWsProxyBridge.State.RUNNING
         val state = ConnectionsManager.getInstance(UserConfig.selectedAccount).connectionState
         val connected = state == ConnectionsManager.ConnectionStateConnected || state == ConnectionsManager.ConnectionStateUpdating
         val previous = textView.text?.toString().orEmpty()
 
         val text: String
-        if (!enabled || SharedConfig.currentProxy == null) {
+        if (tgwsRunning && (!enabled || SharedConfig.currentProxy == null)) {
+            maybeMeasureTgwsPing(force)
+            if (connected) {
+                val ping = cachedTgwsPingMs
+                iconView.setImageResource(R.drawable.proxy_on_solar)
+                text = if (ping > 0) "TG-WS " + LocaleController.formatString(R.string.InuPillStackProxyPing, ping)
+                else "TG-WS " + LocaleController.getString(R.string.MenuProxyConnected)
+                stopLoading()
+            } else {
+                iconView.setImageResource(R.drawable.proxy_off_solar)
+                text = "TG-WS " + LocaleController.getString(R.string.MenuProxyConnecting)
+                startLoading()
+            }
+        } else if (!enabled || SharedConfig.currentProxy == null) {
             iconView.setImageResource(R.drawable.proxy_off_solar)
             text = LocaleController.getString(R.string.Proxy)
             stopLoading()
@@ -82,6 +101,33 @@ class ProxyPill(context: Context, resourcesProvider: Theme.ResourcesProvider?) :
         updateColors()
     }
 
+    private fun maybeMeasureTgwsPing(force: Boolean) {
+        val port = TgWsProxyBridge.getBoundPort()
+        if (port <= 0 || tgwsPingInFlight) return
+        val now = System.currentTimeMillis()
+        if (!force && lastTgwsPingAtMs != 0L && now - lastTgwsPingAtMs < 5_000L) return
+        tgwsPingInFlight = true
+        Utilities.globalQueue.postRunnable {
+            var measured = -1L
+            try {
+                val startNs = System.nanoTime()
+                java.net.Socket().use { s ->
+                    s.connect(java.net.InetSocketAddress("127.0.0.1", port), 1_500)
+                }
+                measured = ((System.nanoTime() - startNs) / 1_000_000L).coerceIn(1L, 9999L)
+            } catch (_: Throwable) {
+                measured = -1L
+            } finally {
+                cachedTgwsPingMs = measured
+                lastTgwsPingAtMs = System.currentTimeMillis()
+                tgwsPingInFlight = false
+                AndroidUtilities.runOnUIThread {
+                    if (isAttachedToWindow) onUpdateData(false)
+                }
+            }
+        }
+    }
+
     override fun onPillClicked() {
         val fragment = LaunchActivity.getSafeLastFragment()
         fragment?.presentFragment(ProxyListActivity())
@@ -95,8 +141,10 @@ class ProxyPill(context: Context, resourcesProvider: Theme.ResourcesProvider?) :
     override fun updateColors(): Unit = applyPillColors(if (isProxyConnected()) activeAccent() else defaultAccent())
 
     private fun isProxyConnected(): Boolean {
-        if (!SharedConfig.isProxyEnabled() || SharedConfig.currentProxy == null) return false
         val state = ConnectionsManager.getInstance(UserConfig.selectedAccount).connectionState
-        return state == ConnectionsManager.ConnectionStateConnected || state == ConnectionsManager.ConnectionStateUpdating
+        val connected = state == ConnectionsManager.ConnectionStateConnected || state == ConnectionsManager.ConnectionStateUpdating
+        if (!connected) return false
+        if (TgWsProxyBridge.getState() == TgWsProxyBridge.State.RUNNING) return true
+        return SharedConfig.isProxyEnabled() && SharedConfig.currentProxy != null
     }
 }

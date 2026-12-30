@@ -802,6 +802,8 @@ object InuConfig {
     @JvmField val HIDE_FADE_VIEW = flag("hide_fade_view")
     @JvmField val DISABLE_SCRIM_BLUR = flag("disable_scrim_blur")
     @JvmField val SCRIM_BLUR_STRENGTH = intFlag("scrim_blur_strength", 100)
+    @JvmField val FROSTBITE_TRANSPARENCY = flag("frostbite_transparency")
+    @JvmField val FROSTBITE_BLUR_INTENSITY = intFlag("frostbite_blur_intensity", 56)
     @JvmField val DISABLE_GLASS_GLARE = flag("disable_glass_glare")
     @JvmField val GLASS_GLARE_SOLID = flag("glass_glare_solid")
     @JvmField val LIQUID_GLASS_ANGLE = intFlag("liquid_glass_angle", 0)
