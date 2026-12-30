@@ -215,6 +215,18 @@ object InuHooks {
         SavedLastSeen.load(account)
         PresenceHelper.load(account)
         storage.storageQueue.postRunnable {
+            // Self-heal cache4.db if dialog_filter tables are missing (e.g. after DB copy/restore).
+            try {
+                val db = storage.database
+                if (db != null) {
+                    db.executeFast("CREATE TABLE IF NOT EXISTS dialog_filter(id INTEGER PRIMARY KEY, ord INTEGER, unread_count INTEGER, flags INTEGER, title TEXT, color INTEGER DEFAULT -1, entities BLOB, noanimate INTEGER)").stepThis().dispose()
+                    db.executeFast("CREATE TABLE IF NOT EXISTS dialog_filter_ep(id INTEGER, peer INTEGER, PRIMARY KEY (id, peer))").stepThis().dispose()
+                    db.executeFast("CREATE TABLE IF NOT EXISTS dialog_filter_pin_v2(id INTEGER, peer INTEGER, pin INTEGER, PRIMARY KEY (id, peer))").stepThis().dispose()
+                    db.executeFast("CREATE TABLE IF NOT EXISTS dialog_filter_cache(filter_id INTEGER, did INTEGER, date INTEGER, PRIMARY KEY (filter_id, did))").stepThis().dispose()
+                }
+            } catch (t: Throwable) {
+                FileLog.e("InuHooks: failed to ensure dialog_filter tables acc=$account", t)
+            }
             AndroidUtilities.runOnUIThread {
                 if (!isCurrentSlot(account, generation)) return@runOnUIThread
                 loadingGenerations[account] = -1L
@@ -231,6 +243,8 @@ object InuHooks {
                 center.postNotificationName(NotificationCenter.dialogsNeedReload)
                 if (mc.dialogFiltersLoaded && mc.dialogFilters.isNotEmpty()) {
                     center.postNotificationName(NotificationCenter.dialogFiltersUpdated)
+                } else {
+                    mc.loadRemoteFilters(true)
                 }
                 RecentChatsHelper.notifyChanged()
                 PresenceHelper.onSlotReady(account, generation)
