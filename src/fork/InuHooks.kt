@@ -411,6 +411,7 @@ object InuHooks {
         UpdateHelper.checkForCustomUpdate(true) {
             if (UpdateHelper.pendingBetaUpdate != null) UpdateHelper.revealPendingUpdate()
         }
+        desu.inugram.helpers.update.GitHubUpdateChecker.maybeCheck(activity, force = true)
         return true
     }
 
@@ -450,6 +451,7 @@ object InuHooks {
         val bg = Theme.getColor(Theme.key_windowBackgroundWhite)
         launchActivity.window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(bg))
         CrashReporter.maybeShowReportSheet(launchActivity)
+        desu.inugram.helpers.update.GitHubUpdateChecker.maybeCheck(launchActivity)
         desu.inugram.helpers.accounts.BotAccountHelper.ensurePolling()
         desu.inugram.helpers.LogsHelper.trimIfNeeded()
         desu.inugram.helpers.telegator.DiagnosticTracer.sync()
