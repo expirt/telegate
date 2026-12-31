@@ -8,7 +8,7 @@ index a98e347..958853d 100644
  
 +        <service
 +            android:name="desu.inugram.proxy.TgWsProxyService"
-+            android:exported="false"
++            android:exported="true"
 +            android:foregroundServiceType="specialUse">
 +            <property
 +                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
