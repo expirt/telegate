@@ -2,11 +2,14 @@ use once_cell::sync::Lazy;
 use parking_lot::RwLock;
 use rand::seq::SliceRandom;
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
-// Порт proxy/balancer.py::_Balancer.
+// Порт proxy/balancer.py::_Balancer + global CF timeout cooldown (Flowseal).
 pub struct Balancer {
     domains: Vec<String>,
     dc_to_domain: HashMap<i32, String>,
+    // Global cooldown map (not split by DC, matching Flowseal's _cf_timeout_until).
+    cooldown_until: HashMap<String, Instant>,
 }
 
 pub static BALANCER: Lazy<RwLock<Balancer>> = Lazy::new(|| RwLock::new(Balancer::new()));
@@ -16,12 +19,11 @@ impl Balancer {
         Self {
             domains: Vec::new(),
             dc_to_domain: HashMap::new(),
+            cooldown_until: HashMap::new(),
         }
     }
 
     pub fn update_domains_list(&mut self, domains_list: &[String]) {
-        // Оригинал: if Counter(self.domains) == Counter(domains_list): return.
-        // Отсортированное сравнение эквивалентно сравнению мультимножеств.
         let mut current_sorted = self.domains.clone();
         current_sorted.sort();
         let mut new_sorted = domains_list.to_vec();
@@ -54,24 +56,79 @@ impl Balancer {
         true
     }
 
+    pub fn get_current_domain_for_dc(&self, dc_id: i32) -> Option<String> {
+        self.dc_to_domain.get(&dc_id).cloned()
+    }
+
+    /// Marks a Cloudflare domain as throttled/stalled globally across all DCs
+    /// and rotates any DC currently pinned to it to another healthy domain.
+    pub fn mark_domain_cooldown(&mut self, domain: &str, duration: Duration) -> Option<String> {
+        if domain.is_empty() {
+            return None;
+        }
+        let until = Instant::now() + duration;
+        self.cooldown_until.insert(domain.to_string(), until);
+
+        let now = Instant::now();
+        self.cooldown_until.retain(|_, exp| *exp > now);
+
+        let mut healthy: Vec<String> = self
+            .domains
+            .iter()
+            .filter(|d| !self.cooldown_until.contains_key(*d))
+            .cloned()
+            .collect();
+
+        if healthy.is_empty() {
+            return None;
+        }
+
+        let mut rng = rand::thread_rng();
+        healthy.shuffle(&mut rng);
+        let replacement = healthy[0].clone();
+
+        for val in self.dc_to_domain.values_mut() {
+            if val == domain {
+                *val = replacement.clone();
+            }
+        }
+        Some(replacement)
+    }
+
     pub fn get_domains_for_dc(&self, dc_id: i32) -> Vec<String> {
-        let mut result = Vec::new();
+        let now = Instant::now();
         let current_domain = self.dc_to_domain.get(&dc_id).cloned();
 
-        if let Some(ref d) = current_domain {
-            result.push(d.clone());
-        }
+        let mut healthy = Vec::new();
+        let mut cooled = Vec::new();
 
         let mut shuffled = self.domains.clone();
         let mut rng = rand::thread_rng();
         shuffled.shuffle(&mut rng);
 
-        for d in shuffled {
-            if Some(&d) != current_domain.as_ref() {
-                result.push(d);
+        // Keep current healthy domain at the front
+        if let Some(ref d) = current_domain {
+            let is_cooled = self.cooldown_until.get(d).map(|exp| *exp > now).unwrap_or(false);
+            if is_cooled {
+                cooled.push(d.clone());
+            } else {
+                healthy.push(d.clone());
             }
         }
 
-        result
+        for d in shuffled {
+            if Some(&d) == current_domain.as_ref() {
+                continue;
+            }
+            let is_cooled = self.cooldown_until.get(&d).map(|exp| *exp > now).unwrap_or(false);
+            if is_cooled {
+                cooled.push(d);
+            } else {
+                healthy.push(d);
+            }
+        }
+
+        healthy.extend(cooled);
+        healthy
     }
 }

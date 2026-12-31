@@ -970,7 +970,9 @@ pub async fn bridge_ws<R, W>(
         cancel_down.notify_waiters();
     });
 
-    // Log-only connection stall observer (NEVER closes or alters sockets)
+    // Flowseal-style upload stall detector: ONLY triggers on large uploads (up >= 512 KB)
+    // stalled for >= 12s, NEVER touching small normal chat/long-poll sockets.
+    // Marks the stalled CF domain on global cooldown and rotates to a fresh domain.
     let obs_up = up_bytes.clone();
     let obs_down = down_bytes.clone();
     let obs_la = last_activity.clone();
@@ -978,8 +980,14 @@ pub async fn bridge_ws<R, W>(
     let obs_token = cancel_token.clone();
     let obs_label = label.clone();
     let obs_dc = dc_tag.clone();
+    let obs_reason = close_reason_down.clone();
+    let obs_dc_num: i32 = dc_tag
+        .trim_start_matches("DC")
+        .trim_end_matches('m')
+        .parse()
+        .unwrap_or(0);
     let obs_task = tokio::spawn(async move {
-        let mut interval = tokio::time::interval(std::time::Duration::from_secs(5));
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(4));
         interval.tick().await;
         let mut last_logged_idle: u64 = 0;
         loop {
@@ -990,6 +998,21 @@ pub async fn bridge_ws<R, W>(
                     let idle = obs_la.lock().await.elapsed().as_secs();
                     let up = obs_up.load(Ordering::Relaxed);
                     let down = obs_down.load(Ordering::Relaxed);
+                    if idle >= 12 && up >= 512 * 1024 {
+                        if let Some(stalled_domain) = crate::balancer::BALANCER.read().get_current_domain_for_dc(obs_dc_num) {
+                            let next = crate::balancer::BALANCER.write().mark_domain_cooldown(
+                                &stalled_domain,
+                                std::time::Duration::from_secs(120),
+                            );
+                            lwarn!(
+                                "[{}] {} CF upload stall idle={}s ^{} v{} — cooldown {} -> next {:?}",
+                                obs_label, obs_dc, idle, human_bytes(up), human_bytes(down), stalled_domain, next
+                            );
+                        }
+                        *obs_reason.lock().await = "upstream: cf_upload_stall_rotate".to_string();
+                        obs_cancel.notify_waiters();
+                        return;
+                    }
                     if idle >= 10 && idle >= last_logged_idle + 10 && (up > 1024 || down > 1024) {
                         last_logged_idle = idle;
                         linfo!(
