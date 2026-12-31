@@ -57,7 +57,8 @@ This document tracks every setting preference store included in or excluded from
 | `archive-import` | Import archive DB (Telegator / AyuGram / NigramX) with dedupe | `ArchivePortableBackup.kt` |
 | `paranoia-panic-code` | Panic code (4–16 digits, enters camouflage mode) | `telegator_panic_code.xml`: `panic_code` |
 | `paranoia-safe-code` | Safe code (4–16 digits, exits camouflage mode) | `telegator_panic_code.xml`: `safe_code` |
-| `backup-settings-open` | Backup & reset page | `BackupSettingsActivity.kt` |
+| `backup-settings-open` | Backup & reset page (restored upstream entinyGram) | `BackupSettingsActivity.kt` |
+| `database-backup-open` | Database Backup (DB sync, vault, takeout, Archive DB export/import with file picker) | `DatabaseBackupSettingsActivity.kt` |
 | `db-auto-backup` | Automatic background DB backups | `telegator_db_sync.xml`: `auto_backup_interval_ms` |
 | `db-backup-vault` | Backup vault channel | `telegator_db_sync.xml`: `vault_dialog_id`, `vault_title` *(excluded from portable backup)* |
 | `material3-open` | Material 3 settings | `Material3SettingsActivity.kt` |

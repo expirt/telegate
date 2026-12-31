@@ -14,6 +14,7 @@ import desu.inugram.ui.settings.AntiDeletionSettingsActivity
 import desu.inugram.ui.settings.ArchiveLimitsActivity
 import desu.inugram.ui.settings.ArchiveScopeActivity
 import desu.inugram.ui.settings.BackupSettingsActivity
+import desu.inugram.ui.settings.DatabaseBackupSettingsActivity
 import desu.inugram.ui.settings.CacheManagementSettingsActivity
 import desu.inugram.ui.settings.CameraSoundSettingsActivity
 import desu.inugram.ui.settings.HiddenSendersSettingsActivity
@@ -138,6 +139,7 @@ object SearchRegistry {
             add(Schemas.SYSTEM.page)
             add(Schemas.PROXY.page)
             add(BackupSettingsActivity.PAGE)
+            add(DatabaseBackupSettingsActivity.PAGE)
             add(Schemas.PERFORMANCE.page)
             // #if PLUGINS
             add(PluginsActivity.PAGE)

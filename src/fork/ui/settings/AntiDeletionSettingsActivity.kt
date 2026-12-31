@@ -4,7 +4,6 @@ import android.view.View
 import desu.inugram.InuConfig
 import desu.inugram.SearchRegistry
 import desu.inugram.helpers.InuUtils
-import desu.inugram.helpers.archive.ArchivePortableBackup
 import desu.inugram.helpers.archive.ArchiveScope
 import org.telegram.messenger.LocaleController
 import org.telegram.messenger.NotificationCenter
@@ -85,8 +84,6 @@ class AntiDeletionSettingsActivity : SettingsPageActivity() {
             )
             items.add(UItem.asCustom(deletedMarkCell).apply { id = CELL_DELETED_MARK })
             items.add(UItem.asButton(BUTTON_ARCHIVE_SCOPE, R.drawable.entiny_search, LocaleController.getString(R.string.InuArchiveScope), ArchiveScopeActivity.summary(ArchiveScope.Kind.DELETED)))
-            items.add(UItem.asButton(BUTTON_ARCHIVE_EXPORT, R.drawable.entiny_download_folder, LocaleController.getString(R.string.TelegatorArchiveExport)))
-            items.add(UItem.asButton(BUTTON_ARCHIVE_IMPORT, R.drawable.entiny_cloud, LocaleController.getString(R.string.TelegatorArchiveImport)))
             items.add(UItem.asShadow(SHADOW_SCOPE_DELETED, LocaleController.getString(R.string.InuArchiveScopeUserNote)))
             items.add(UItem.asCheck(TOGGLE_SAVE_DELETED_OWN, LocaleController.getString(R.string.InuSaveDeletedOwn)).setChecked(InuConfig.SAVE_DELETED_OWN.value))
             items.add(mkTwoLineCheckItem(TOGGLE_SKIP_DELETED_BOT, R.string.InuSkipDeletedBot, R.string.InuSkipDeletedBotInfo, InuConfig.SKIP_DELETED_BOT_MESSAGES.value))
@@ -184,51 +181,6 @@ class AntiDeletionSettingsActivity : SettingsPageActivity() {
                 NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.reloadInterface)
             }
             BUTTON_ARCHIVE_SCOPE -> presentFragment(ArchiveScopeActivity(ArchiveScope.Kind.DELETED))
-            BUTTON_ARCHIVE_EXPORT -> {
-                val ctx = context ?: return
-                val account = currentAccount
-                org.telegram.messenger.Utilities.globalQueue.postRunnable {
-                    val res = runCatching { ArchivePortableBackup.exportToJson(ctx, account) }
-                    org.telegram.messenger.AndroidUtilities.runOnUIThread {
-                        res.onSuccess { f ->
-                            org.telegram.ui.Components.BulletinFactory.of(this)
-                                .createSimpleBulletin(R.drawable.entiny_download_folder, "Exported to Download/${f.name}")
-                                .show()
-                        }.onFailure { e ->
-                            org.telegram.ui.Components.BulletinFactory.of(this)
-                                .createErrorBulletin("Export failed: ${e.message}")
-                                .show()
-                        }
-                    }
-                }
-            }
-            BUTTON_ARCHIVE_IMPORT -> {
-                val ctx = context ?: return
-                val file = ArchivePortableBackup.findLatestBackupFile(ctx)
-                if (file == null) {
-                    org.telegram.ui.Components.BulletinFactory.of(this)
-                        .createErrorBulletin("No archive JSON/DB found in Download folder")
-                        .show()
-                    return
-                }
-                val account = currentAccount
-                org.telegram.messenger.Utilities.globalQueue.postRunnable {
-                    val res = runCatching { ArchivePortableBackup.importFromFile(account, file) }
-                    org.telegram.messenger.AndroidUtilities.runOnUIThread {
-                        res.onSuccess { info ->
-                            org.telegram.ui.ActionBar.AlertDialog.Builder(ctx, getResourceProvider())
-                                .setTitle("Archive imported")
-                                .setMessage("${file.name}\n\n${info.summary()}")
-                                .setPositiveButton(LocaleController.getString(R.string.OK), null)
-                                .show()
-                        }.onFailure { e ->
-                            org.telegram.ui.Components.BulletinFactory.of(this)
-                                .createErrorBulletin("Import failed: ${e.message}")
-                                .show()
-                        }
-                    }
-                }
-            }
             BUTTON_SCOPE_EDITED -> presentFragment(ArchiveScopeActivity(ArchiveScope.Kind.EDITED))
             TOGGLE_ARCHIVE_MEDIA_ENABLED -> {
                 val isSwitch = view.isSettingsSwitchClick(x)
@@ -273,8 +225,6 @@ class AntiDeletionSettingsActivity : SettingsPageActivity() {
         private val TOGGLE_DELETED_MESSAGES_TRANSPARENT = InuUtils.generateId()
         private val CELL_DELETED_MARK = InuUtils.generateId()
         private val BUTTON_ARCHIVE_SCOPE = InuUtils.generateId()
-        private val BUTTON_ARCHIVE_EXPORT = InuUtils.generateId()
-        private val BUTTON_ARCHIVE_IMPORT = InuUtils.generateId()
         private val BUTTON_SCOPE_EDITED = InuUtils.generateId()
         private val SHADOW_SCOPE_DELETED = InuUtils.generateId()
         private val SHADOW_SCOPE_EDITED = InuUtils.generateId()
@@ -311,8 +261,6 @@ class AntiDeletionSettingsActivity : SettingsPageActivity() {
             entries = listOf(
                 SearchRegistry.Entry("photo-history-quality", R.string.InuPhotoHistoryQuality, BUTTON_PHOTO_QUALITY),
                 SearchRegistry.Entry("archive-scope", R.string.InuArchiveScope, BUTTON_ARCHIVE_SCOPE),
-                SearchRegistry.Entry("archive-export", R.string.TelegatorArchiveExport, BUTTON_ARCHIVE_EXPORT),
-                SearchRegistry.Entry("archive-import", R.string.TelegatorArchiveImport, BUTTON_ARCHIVE_IMPORT),
                 SearchRegistry.Entry("archive-scope-edited", R.string.InuArchiveScope, BUTTON_SCOPE_EDITED),
                 SearchRegistry.Entry("archive-media-enabled", R.string.InuArchiveAttachmentsSave, TOGGLE_ARCHIVE_MEDIA_ENABLED, listOf("archive-scope-media")),
                 SearchRegistry.Entry("save-deleted-messages", R.string.InuSaveDeletedMessages, TOGGLE_SAVE_DELETED_MESSAGES),

@@ -2,6 +2,7 @@ package desu.inugram.helpers.archive
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase as AndroidSQLiteDatabase
+import android.net.Uri
 import android.os.Environment
 import desu.inugram.helpers.useCursor
 import org.json.JSONArray
@@ -20,7 +21,8 @@ import java.util.Locale
  *  - AyuGram / NigramX JSON exports (deletedMessages / editedMessages / array)
  *  - AyuGram / NigramX SQLite .db files (auto-detects table & column names)
  *
- * Strictly deduplicates: never duplicates or overwrites already-saved messages.
+ * Properly preserves per-account owner user_id separately from sender from_id,
+ * and strictly deduplicates (never duplicates or overwrites already-saved messages).
  */
 object ArchivePortableBackup {
     data class ImportResult(
@@ -53,30 +55,32 @@ object ArchivePortableBackup {
 
         ArchiveDatabase.read(account) { archive ->
             archive.db.queryFinalized(
-                "SELECT dialog_id, msg_id, from_id, date, deleted_at, text FROM entiny_deleted WHERE ${archive.own} ORDER BY dialog_id, msg_id"
+                "SELECT user_id, dialog_id, msg_id, from_id, date, deleted_at, text FROM entiny_deleted WHERE ${archive.own} ORDER BY dialog_id, msg_id"
             ).useCursor { c ->
                 while (c.next()) {
                     deletedArr.put(JSONObject().apply {
-                        put("dialog_id", c.longValue(0))
-                        put("msg_id", c.intValue(1))
-                        put("from_id", if (c.isNull(2)) 0L else c.longValue(2))
-                        put("date", if (c.isNull(3)) 0L else c.longValue(3))
-                        put("deleted_at", if (c.isNull(4)) 0L else c.longValue(4))
-                        put("text", if (c.isNull(5)) "" else c.stringValue(5))
+                        put("user_id", c.longValue(0))
+                        put("dialog_id", c.longValue(1))
+                        put("msg_id", c.intValue(2))
+                        put("from_id", if (c.isNull(3)) 0L else c.longValue(3))
+                        put("date", if (c.isNull(4)) 0L else c.longValue(4))
+                        put("deleted_at", if (c.isNull(5)) 0L else c.longValue(5))
+                        put("text", if (c.isNull(6)) "" else c.stringValue(6))
                     })
                 }
             }
             archive.db.queryFinalized(
-                "SELECT dialog_id, msg_id, from_id, date, archived_at, text FROM entiny_edits WHERE ${archive.own} ORDER BY id"
+                "SELECT user_id, dialog_id, msg_id, from_id, date, archived_at, text FROM entiny_edits WHERE ${archive.own} ORDER BY id"
             ).useCursor { c ->
                 while (c.next()) {
                     editsArr.put(JSONObject().apply {
-                        put("dialog_id", c.longValue(0))
-                        put("msg_id", c.intValue(1))
-                        put("from_id", if (c.isNull(2)) 0L else c.longValue(2))
-                        put("date", if (c.isNull(3)) 0L else c.longValue(3))
-                        put("archived_at", if (c.isNull(4)) 0L else c.longValue(4))
-                        put("text", if (c.isNull(5)) "" else c.stringValue(5))
+                        put("user_id", c.longValue(0))
+                        put("dialog_id", c.longValue(1))
+                        put("msg_id", c.intValue(2))
+                        put("from_id", if (c.isNull(3)) 0L else c.longValue(3))
+                        put("date", if (c.isNull(4)) 0L else c.longValue(4))
+                        put("archived_at", if (c.isNull(5)) 0L else c.longValue(5))
+                        put("text", if (c.isNull(6)) "" else c.stringValue(6))
                     })
                 }
             }
@@ -84,13 +88,27 @@ object ArchivePortableBackup {
 
         val root = JSONObject().apply {
             put("format", "telegator-archive")
-            put("version", 1)
+            put("version", 2)
             put("exported_at", System.currentTimeMillis())
             put("deleted", deletedArr)
             put("edits", editsArr)
         }
         outFile.writeText(root.toString(2), Charsets.UTF_8)
         return outFile
+    }
+
+    fun importFromUri(context: Context, account: Int, uri: Uri): ImportResult {
+        val temp = File(context.cacheDir, "telegator-import-${System.currentTimeMillis()}.tmp")
+        return try {
+            val ins = context.contentResolver.openInputStream(uri)
+                ?: throw IllegalStateException("Cannot open selected file")
+            ins.use { input ->
+                temp.outputStream().use { out -> input.copyTo(out) }
+            }
+            importFromFile(account, temp)
+        } finally {
+            runCatching { temp.delete() }
+        }
     }
 
     fun importFromFile(account: Int, file: File): ImportResult {
@@ -108,6 +126,7 @@ object ArchivePortableBackup {
     }
 
     private data class DeletedRow(
+        val ownerUserId: Long,
         val dialogId: Long,
         val msgId: Int,
         val fromId: Long,
@@ -117,6 +136,7 @@ object ArchivePortableBackup {
     )
 
     private data class EditRow(
+        val ownerUserId: Long,
         val dialogId: Long,
         val msgId: Int,
         val fromId: Long,
@@ -158,11 +178,13 @@ object ArchivePortableBackup {
             val dialogId = o.firstLong("dialog_id", "dialogId", "chat_id", "chatId", "peerId")
             val msgId = o.firstInt("msg_id", "messageId", "message_id", "id")
             if (dialogId == 0L || msgId == 0) continue
-            val fromId = o.firstLong("from_id", "fromId", "userId", "user_id", "senderId")
-            val date = o.firstLong("date", "entityCreateDate", "createdAt", "timestamp")
-            val deletedAt = o.firstLong("deleted_at", "deletedAt", "deleteDate", "date")
+            val ownerUserId = o.firstLong("user_id", "userId")
+            // Keep sender fromId strictly separate from account owner userId
+            val fromId = o.firstLong("from_id", "fromId", "senderId", "sender_id")
+            val date = o.firstLong("date", "createdAt", "timestamp")
+            val deletedAt = o.firstLong("deleted_at", "deletedAt", "deleteDate", "entityCreateDate", "date")
             val text = o.firstString("text", "message", "body")
-            out.add(DeletedRow(dialogId, msgId, fromId, date, deletedAt, text))
+            out.add(DeletedRow(ownerUserId, dialogId, msgId, fromId, date, deletedAt, text))
         }
     }
 
@@ -172,11 +194,12 @@ object ArchivePortableBackup {
             val dialogId = o.firstLong("dialog_id", "dialogId", "chat_id", "chatId", "peerId")
             val msgId = o.firstInt("msg_id", "messageId", "message_id", "id")
             if (dialogId == 0L || msgId == 0) continue
-            val fromId = o.firstLong("from_id", "fromId", "userId", "user_id", "senderId")
-            val date = o.firstLong("date", "entityCreateDate", "editDate", "timestamp")
-            val archivedAt = o.firstLong("archived_at", "archivedAt", "editDate", "date")
+            val ownerUserId = o.firstLong("user_id", "userId")
+            val fromId = o.firstLong("from_id", "fromId", "senderId", "sender_id")
+            val date = o.firstLong("date", "editDate", "timestamp")
+            val archivedAt = o.firstLong("archived_at", "archivedAt", "entityCreateDate", "editDate", "date")
             val text = o.firstString("text", "message", "body")
-            out.add(EditRow(dialogId, msgId, fromId, date, archivedAt, text))
+            out.add(EditRow(ownerUserId, dialogId, msgId, fromId, date, archivedAt, text))
         }
     }
 
@@ -226,20 +249,22 @@ object ArchivePortableBackup {
         val cDialog = col("dialog_id", "dialogid", "chat_id", "peerid")
         val cMsg = col("msg_id", "messageid", "message_id")
         if (cDialog < 0 || cMsg < 0) return
-        val cFrom = col("from_id", "fromid", "userid", "user_id", "senderid")
-        val cDate = col("date", "entitycreatedate", "createdat")
-        val cDel = col("deleted_at", "deletedat", "deletedate")
+        val cOwner = col("user_id", "userid")
+        val cFrom = col("from_id", "fromid", "senderid", "sender_id")
+        val cDate = col("date", "createdat")
+        val cDel = col("deleted_at", "deletedat", "deletedate", "entitycreatedate")
         val cText = col("text", "message", "body")
         db.rawQuery("SELECT * FROM `$table`", null).use { c ->
             while (c.moveToNext()) {
                 val dialogId = c.getLong(cDialog)
                 val msgId = c.getInt(cMsg)
                 if (dialogId == 0L || msgId == 0) continue
+                val ownerUid = if (cOwner >= 0 && !c.isNull(cOwner)) c.getLong(cOwner) else 0L
                 val fromId = if (cFrom >= 0 && !c.isNull(cFrom)) c.getLong(cFrom) else 0L
                 val date = if (cDate >= 0 && !c.isNull(cDate)) c.getLong(cDate) else 0L
                 val delAt = if (cDel >= 0 && !c.isNull(cDel)) c.getLong(cDel) else date
                 val text = if (cText >= 0 && !c.isNull(cText)) c.getString(cText) ?: "" else ""
-                out.add(DeletedRow(dialogId, msgId, fromId, date, delAt, text))
+                out.add(DeletedRow(ownerUid, dialogId, msgId, fromId, date, delAt, text))
             }
         }
     }
@@ -250,20 +275,22 @@ object ArchivePortableBackup {
         val cDialog = col("dialog_id", "dialogid", "chat_id", "peerid")
         val cMsg = col("msg_id", "messageid", "message_id")
         if (cDialog < 0 || cMsg < 0) return
-        val cFrom = col("from_id", "fromid", "userid", "user_id", "senderid")
-        val cDate = col("date", "entitycreatedate", "editdate")
-        val cArch = col("archived_at", "archivedat", "editdate")
+        val cOwner = col("user_id", "userid")
+        val cFrom = col("from_id", "fromid", "senderid", "sender_id")
+        val cDate = col("date", "editdate")
+        val cArch = col("archived_at", "archivedat", "entitycreatedate", "editdate")
         val cText = col("text", "message", "body")
         db.rawQuery("SELECT * FROM `$table`", null).use { c ->
             while (c.moveToNext()) {
                 val dialogId = c.getLong(cDialog)
                 val msgId = c.getInt(cMsg)
                 if (dialogId == 0L || msgId == 0) continue
+                val ownerUid = if (cOwner >= 0 && !c.isNull(cOwner)) c.getLong(cOwner) else 0L
                 val fromId = if (cFrom >= 0 && !c.isNull(cFrom)) c.getLong(cFrom) else 0L
                 val date = if (cDate >= 0 && !c.isNull(cDate)) c.getLong(cDate) else 0L
                 val archAt = if (cArch >= 0 && !c.isNull(cArch)) c.getLong(cArch) else date
                 val text = if (cText >= 0 && !c.isNull(cText)) c.getString(cText) ?: "" else ""
-                out.add(EditRow(dialogId, msgId, fromId, date, archAt, text))
+                out.add(EditRow(ownerUid, dialogId, msgId, fromId, date, archAt, text))
             }
         }
     }
@@ -281,9 +308,10 @@ object ArchivePortableBackup {
 
         ArchiveDatabase.write(account) { archive ->
             val db = archive.db
-            val uid = archive.userId
+            val fallbackUid = archive.userId
 
             for (row in deletedRows) {
+                val uid = if (row.ownerUserId != 0L) row.ownerUserId else fallbackUid
                 val exists = db.executeInt(
                     "SELECT 1 FROM entiny_deleted WHERE user_id = ? AND dialog_id = ? AND msg_id = ? LIMIT 1",
                     uid, row.dialogId, row.msgId
@@ -300,8 +328,9 @@ object ArchivePortableBackup {
             }
 
             for (row in editRows) {
+                val uid = if (row.ownerUserId != 0L) row.ownerUserId else fallbackUid
                 val exists = db.executeInt(
-                    "SELECT 1 FROM entiny_edits WHERE user_id = ? AND dialog_id = ? AND msg_id = ? AND date IS ? AND text IS ? LIMIT 1",
+                    "SELECT 1 FROM entiny_edits WHERE user_id = ? AND dialog_id = ? AND msg_id = ? AND COALESCE(date, 0) = ? AND COALESCE(text, '') = ? LIMIT 1",
                     uid, row.dialogId, row.msgId, row.date, row.text
                 ) != null
                 if (exists) {
