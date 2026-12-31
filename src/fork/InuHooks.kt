@@ -467,6 +467,7 @@ object InuHooks {
     @JvmStatic
     fun onFragmentResume(fragment: BaseFragment) {
         LinkedChatsHelper.onFragmentResume(fragment)
+        desu.inugram.helpers.chat.ChatDropFilesHelper.onFragmentResume(fragment)
         if (InuConfig.ALLOW_SCREENSHOTS.value) {
             val window = fragment.parentActivity?.window
             if (window != null && window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0) {
@@ -478,6 +479,7 @@ object InuHooks {
     @JvmStatic
     fun onFragmentPause(fragment: BaseFragment) {
         LinkedChatsHelper.onFragmentPause(fragment)
+        desu.inugram.helpers.chat.ChatDropFilesHelper.onFragmentPause(fragment)
     }
 
     @JvmStatic
