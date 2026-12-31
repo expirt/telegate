@@ -18,7 +18,7 @@ index 0db89d7363..98faf72866 100644
              android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
              android:value="org.telegram.messenger.chromecast.ChromecastOptionsProvider" />
  
-+        <service android:name="desu.inugram.helpers.push.UnifiedPushService" android:exported="false">
++        <service android:name="desu.inugram.helpers.push.UnifiedPushService" android:exported="true">
 +            <intent-filter>
 +                <action android:name="org.unifiedpush.android.connector.PUSH_EVENT"/>
 +            </intent-filter>
