@@ -88,20 +88,21 @@ object FrostbiteHelper {
         }
     }
 
-    private fun isChatMessageScrimPopup(content: View?): Boolean {
-        if (content == null) return false
-        val cls = content.javaClass.name
-        if (cls.endsWith("ChatScrimPopupContainerLayout") ||
+    private fun isExcludedClassName(cls: String): Boolean =
+        cls.endsWith("ChatScrimPopupContainerLayout") ||
             cls.contains("MessageMenu") ||
-            cls.contains("ScrimPopup")
-        ) return true
+            cls.contains("ScrimPopup") ||
+            cls.contains("Reaction") ||
+            cls.contains("SelectAnimatedEmoji") ||
+            cls.contains("EmojiAnimationsOverlay") ||
+            cls.contains("BigEmoji")
+
+    private fun isChatMessageScrimPopup(content: View?, depth: Int = 0): Boolean {
+        if (content == null || depth > 2) return false
+        if (isExcludedClassName(content.javaClass.name)) return true
         if (content is android.view.ViewGroup) {
             for (i in 0 until content.childCount) {
-                val childCls = content.getChildAt(i)?.javaClass?.name ?: continue
-                if (childCls.endsWith("ChatScrimPopupContainerLayout") ||
-                    childCls.contains("MessageMenu") ||
-                    childCls.contains("ScrimPopup")
-                ) return true
+                if (isChatMessageScrimPopup(content.getChildAt(i), depth + 1)) return true
             }
         }
         return false
@@ -111,8 +112,8 @@ object FrostbiteHelper {
     fun applyToPopup(window: PopupWindow?, content: View?) {
         if (!isEnabled() || window == null) return
         val target = content ?: window.contentView ?: return
-        // Chat message scrim popups already blur everything EXCEPT the tapped message (text/media/GIF/sticker/emoji).
-        // Adding window-level FLAG_BLUR_BEHIND would blur the crisp tapped message itself too.
+        // Chat message scrim popups and reaction previews already isolate the focused item unblurred.
+        // Adding window-level FLAG_BLUR_BEHIND would blur the crisp tapped message or reaction itself too.
         if (isChatMessageScrimPopup(target)) return
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
