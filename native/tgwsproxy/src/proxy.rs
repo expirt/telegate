@@ -909,7 +909,16 @@ pub async fn bridge_ws<R, W>(
                         false
                     }
                 } else {
-                    ws_up.send(chunk).await.is_err()
+                    // Stream in <= 16 KB binary WS frames so Cloudflare Workers / kws never drop
+                    // or stall large MTProto upload.saveBigFilePart bursts.
+                    let mut failed = false;
+                    for piece in chunk.chunks(16 * 1024) {
+                        if ws_up.send(piece).await.is_err() {
+                            failed = true;
+                            break;
+                        }
+                    }
+                    failed
                 }
             };
             if send_err {
@@ -1522,7 +1531,7 @@ where
                     label,
                     dc,
                     is_media,
-                    splitter,
+                    None, // Do NOT reassemble 512KB saveBigFilePart into a single WS frame over CF proxy
                     clt_dec.clone_state(),
                     clt_enc.clone_state(),
                     tg_enc.clone_state(),
