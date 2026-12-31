@@ -400,6 +400,7 @@ object InuHooks {
             || PluginNotifications.tryHandleClick(intent, restore)
             // #endif
             || tryHandleFunDeepLink(activity, intent)
+            || desu.inugram.helpers.chat.ChatDropFilesHelper.tryHandleSendIntent(activity, intent)
             || ShortcutHelper.handleAction(activity, intent)
     }
 

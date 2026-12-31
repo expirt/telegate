@@ -22,21 +22,49 @@ object ChatDropFilesHelper {
     @JvmStatic
     fun onFragmentResume(fragment: BaseFragment) {
         if (fragment !is ChatActivity) return
-        val root = fragment.fragmentView ?: return
-        if (attached.containsKey(root)) return
-        root.setOnDragListener { _, event ->
+        val activity = fragment.parentActivity ?: return
+        val decor = activity.window?.decorView ?: return
+        decor.setOnDragListener { _, event ->
             handleDrag(fragment, event)
         }
-        attached[root] = true
+        attached[decor] = true
     }
 
     @JvmStatic
     fun onFragmentPause(fragment: BaseFragment) {
         if (fragment !is ChatActivity) return
-        val root = fragment.fragmentView ?: return
-        if (attached.remove(root) != null) {
-            root.setOnDragListener(null)
+        val decor = fragment.parentActivity?.window?.decorView ?: return
+        if (attached.remove(decor) != null) {
+            decor.setOnDragListener(null)
         }
+    }
+
+    /**
+     * Handles ColorOS/OplusGlobalDragAndDropCallback converting a dropped file into ACTION_SEND:
+     * when a ChatActivity is currently open, send directly into that chat instead of redirecting
+     * to the chat-list chooser.
+     */
+    @JvmStatic
+    fun tryHandleSendIntent(activity: org.telegram.ui.LaunchActivity, intent: android.content.Intent?): Boolean {
+        if (intent == null) return false
+        val action = intent.action
+        if (action != android.content.Intent.ACTION_SEND && action != android.content.Intent.ACTION_SEND_MULTIPLE) {
+            return false
+        }
+        val chat = activity.actionBarLayout?.lastFragment as? ChatActivity ?: return false
+        val uris = ArrayList<Uri>()
+        if (action == android.content.Intent.ACTION_SEND) {
+            @Suppress("DEPRECATION")
+            val single = intent.getParcelableExtra<Uri>(android.content.Intent.EXTRA_STREAM)
+            if (single != null) uris.add(single)
+        } else {
+            @Suppress("DEPRECATION")
+            val multi = intent.getParcelableArrayListExtra<Uri>(android.content.Intent.EXTRA_STREAM)
+            if (multi != null) uris.addAll(multi)
+        }
+        if (uris.isEmpty()) return false
+        sendDroppedUris(chat, uris)
+        return true
     }
 
     private fun handleDrag(chat: ChatActivity, event: DragEvent): Boolean {

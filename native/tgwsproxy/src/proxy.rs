@@ -981,6 +981,10 @@ pub async fn bridge_ws<R, W>(
     let stall_task = tokio::spawn(async move {
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(2));
         interval.tick().await;
+        let mut last_up: i64 = 0;
+        let mut last_down: i64 = 0;
+        let mut ack_down_at_progress: i64 = 0;
+        let mut awaiting_ack = false;
         let mut ticks: u32 = 0;
         loop {
             tokio::select! {
@@ -989,7 +993,19 @@ pub async fn bridge_ws<R, W>(
                 _ = interval.tick() => {
                     let up = stall_up.load(Ordering::Relaxed);
                     let down = stall_down.load(Ordering::Relaxed);
-                    if up >= 32_768 && down == 0 {
+                    if down > last_down {
+                        // Server replied with new bytes -> healthy socket
+                        awaiting_ack = false;
+                        ticks = 0;
+                        last_down = down;
+                    } else if up > last_up {
+                        // Client pushed new upload bytes; start waiting for ACK
+                        awaiting_ack = true;
+                        ack_down_at_progress = down;
+                        ticks = 0;
+                    }
+                    last_up = up;
+                    if awaiting_ack && down == ack_down_at_progress && up >= 32_768 {
                         let idle = stall_la.lock().await.elapsed();
                         ticks += 1;
                         if ticks >= 3 && idle >= std::time::Duration::from_secs(5) {
@@ -998,8 +1014,6 @@ pub async fn bridge_ws<R, W>(
                             stall_cancel.notify_waiters();
                             return;
                         }
-                    } else {
-                        ticks = 0;
                     }
                 }
             }
