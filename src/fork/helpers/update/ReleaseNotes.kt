@@ -32,6 +32,7 @@ object ReleaseNotes {
             date = "Features",
             lang = "en",
             lines = listOf(
+                "Live Preview Studio (all Telegator & entinyGram UI) — tg://entinySettings/ui-studio-open",
                 "Database Backup (.sqlite / .sqlite.gz / .json) — tg://entinySettings/database-backup-open",
                 "Restore archive from file (auto-detects .sqlite / .sqlite.gz / .json) — tg://entinySettings/restore-from-file",
                 "Drop-to-chat bar (Rich Flavor / Material Design) — tg://entinySettings/drop-bar-style",

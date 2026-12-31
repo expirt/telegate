@@ -46,6 +46,7 @@ import desu.inugram.ui.settings.SettingsPageActivity
 import desu.inugram.ui.settings.TranslateProviderSettingsActivity
 import desu.inugram.ui.settings.TranslatorSettingsActivity
 import desu.inugram.ui.settings.TypingSpoofQuickListSettingsActivity
+import desu.inugram.ui.settings.UiStudioActivity
 import desu.inugram.ui.settings.WeatherLocationActivity
 import desu.inugram.ui.settings.WebPreviewReplacementsActivity
 import desu.inugram.ui.settings.fonts.FontStackActivity
@@ -87,6 +88,7 @@ object SearchRegistry {
             add(CacheManagementSettingsActivity.PAGE)
             add(DebugSettingsActivity.PAGE)
             add(InuSettingsActivity.PAGE)
+            add(UiStudioActivity.PAGE)
             add(Schemas.INTERFACE.page)
             add(ChatHeaderSettingsActivity.PAGE)
             add(Schemas.DIALOGS.page)

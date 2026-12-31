@@ -229,6 +229,7 @@ class InuSettingsActivity : SettingsPageActivity() {
 
         val whatsNewTitle = LocaleController.getString(R.string.InuWhatsNew)
         items.add(mkSubPageButton(BUTTON_WHATS_NEW, R.drawable.entiny_sparkles, SettingsBadge.title(whatsNewTitle, isNew = NewFeatureBadges.active)))
+        items.add(mkSubPageButton(BUTTON_UI_STUDIO, R.drawable.entiny_style_palette, "Live Preview Studio"))
         items.add(UItem.asShadow(null))
 
         items.add(mkSubPageButton(CAT_INTERFACE, R.drawable.entiny_appearance, LocaleController.getString(R.string.InuRootInterface)))
@@ -269,6 +270,7 @@ class InuSettingsActivity : SettingsPageActivity() {
             CAT_AI_TRANSLATOR -> presentFragment(SchemaPageActivity(Schemas.AI_TRANSLATOR))
             CAT_SYSTEM -> presentFragment(SchemaPageActivity(Schemas.SYSTEM))
             BUTTON_WHATS_NEW -> presentFragment(WhatsNewActivity())
+            BUTTON_UI_STUDIO -> presentFragment(UiStudioActivity())
             CAT_ABOUT -> presentFragment(AdditionalSettingsActivity())
             // #if PLUGINS
             BUTTON_PLUGINS -> presentFragment(PluginsActivity())
@@ -288,6 +290,7 @@ class InuSettingsActivity : SettingsPageActivity() {
         private val BUTTON_PLUGINS = InuUtils.generateId()
         private val CAT_ABOUT = InuUtils.generateId()
         private val BUTTON_WHATS_NEW = InuUtils.generateId()
+        private val BUTTON_UI_STUDIO = InuUtils.generateId()
         private val AI_SEARCH_BAR = InuUtils.generateId()
         private const val AI_MATCH_BASE = 88000
 
