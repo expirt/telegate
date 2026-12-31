@@ -35,6 +35,7 @@ internal object SystemNetworkSchemas {
                 InuConfig.AUTO_DISABLE_PROXY_ON_VPN, R.string.InuAutoDisableProxyOnVpn,
                 onChange = { _, _ -> ProxyVpnHelper.reconcile() },
             )
+            toggle(InuConfig.NO_DOH_PROXY_LOOKUP, R.string.TelegatorNoDohProxyLookup, R.string.TelegatorNoDohProxyLookupInfo)
         }
     }
 

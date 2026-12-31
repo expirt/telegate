@@ -51,6 +51,12 @@ This document tracks every setting preference store included in or excluded from
 | `frostbite-transparency` | Frostbite transparency (frosted glass blur on menus) | `inugram.xml`: `frostbite_transparency` |
 | `frostbite-blur-intensity` | Frostbite blur intensity slider (10–100, collapsible) | `inugram.xml`: `frostbite_blur_intensity` |
 | `ios-message-menu-anim-ms` | Altergator effect menu animation slider (80–600ms) | `inugram.xml`: `ios_message_menu_anim_ms` |
+| `no-doh-proxy-lookup` | No DNS-over-HTTPS proxy lookup (leaves local TG-WS untouched) | `inugram.xml`: `no_doh_proxy_lookup` |
+| `strip-media-metadata` | Losslessly strip metadata from outgoing JPEG/PNG files | `inugram.xml`: `strip_media_metadata` |
+| `archive-export` | Export archive DB (deleted & edited) to Download JSON | `ArchivePortableBackup.kt` |
+| `archive-import` | Import archive DB (Telegator / AyuGram / NigramX) with dedupe | `ArchivePortableBackup.kt` |
+| `paranoia-panic-code` | Panic code (4–16 digits, enters camouflage mode) | `telegator_panic_code.xml`: `panic_code` |
+| `paranoia-safe-code` | Safe code (4–16 digits, exits camouflage mode) | `telegator_panic_code.xml`: `safe_code` |
 | `backup-settings-open` | Backup & reset page | `BackupSettingsActivity.kt` |
 | `db-auto-backup` | Automatic background DB backups | `telegator_db_sync.xml`: `auto_backup_interval_ms` |
 | `db-backup-vault` | Backup vault channel | `telegator_db_sync.xml`: `vault_dialog_id`, `vault_title` *(excluded from portable backup)* |

@@ -2931,4 +2931,13 @@
     <string name="InuMemberMessagesMenu">View messages in the member menu</string>
     <string name="InuChannelBottomDiscuss">Show group instead of Mute</string>
     <string name="InuChannelBottomDiscussInfo">In channels with a linked discussion group, the bottom bar opens the group instead of toggling notifications</string>
+    <string name="TelegatorNoDohProxyLookup">No DNS-over-HTTPS proxy lookup</string>
+    <string name="TelegatorNoDohProxyLookupInfo">Avoids external DoH proxy resolution leaks; local TG-WS (127.0.0.1) is unaffected.</string>
+    <string name="TelegatorStripMediaMetadata">Strip metadata from outgoing files</string>
+    <string name="TelegatorStripMediaMetadataInfo">Losslessly strips EXIF/GPS/XMP/IPTC/comment metadata from JPEG and PNG files before sending.</string>
+    <string name="TelegatorArchiveExport">Export archive DB to Download</string>
+    <string name="TelegatorArchiveImport">Import archive DB (Telegator / AyuGram / NigramX)</string>
+    <string name="TelegatorPanicCodeSet">Panic code (4–16 digits)</string>
+    <string name="TelegatorSafeCodeSet">Safe code (4–16 digits)</string>
+    <string name="TelegatorPanicCodeInfo">Entering the panic code in search hides all accounts except your camouflage account and keeps only whitelisted chats visible (no logout). Entering the safe code restores everything.</string>
 </resources>

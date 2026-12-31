@@ -8,6 +8,7 @@ import desu.inugram.SearchRegistry
 import desu.inugram.helpers.InuUtils
 import desu.inugram.helpers.ShortcutHelper
 import desu.inugram.helpers.dialogs.AccountOrderHelper
+import desu.inugram.helpers.security.PanicCodeHelper
 import desu.inugram.helpers.security.ParanoiaHelper
 import desu.inugram.helpers.security.PasscodeHelper
 import desu.inugram.ui.createAccountPopup
@@ -48,6 +49,23 @@ class ParanoiaActivity : SettingsPageActivity() {
             )
         )
         items.add(UItem.asShadow(LocaleController.getString(R.string.InuParanoiaExitCodeInfo)))
+        items.add(
+            UItem.asButton(
+                SET_PANIC_CODE,
+                R.drawable.entiny_exit_code,
+                LocaleController.getString(R.string.TelegatorPanicCodeSet),
+                if (PanicCodeHelper.panicCode.isEmpty()) "Not set" else "••••"
+            )
+        )
+        items.add(
+            UItem.asButton(
+                SET_SAFE_CODE,
+                R.drawable.entiny_exit_code,
+                LocaleController.getString(R.string.TelegatorSafeCodeSet),
+                if (PanicCodeHelper.safeCode.isEmpty()) "Not set" else "••••"
+            )
+        )
+        items.add(UItem.asShadow(LocaleController.getString(R.string.TelegatorPanicCodeInfo)))
 
         items.add(
             UItem.asCheck(
@@ -160,6 +178,34 @@ class ParanoiaActivity : SettingsPageActivity() {
             TOGGLE_HIDE_GRAM -> toggleCheck(view, ParanoiaHelper.hideGram) { ParanoiaHelper.hideGram = it }
             TOGGLE_DISABLE_NOTIFICATIONS -> toggleCheck(view, ParanoiaHelper.disableNotifications) { ParanoiaHelper.disableNotifications = it }
             TOGGLE_HIDE_SETTINGS -> toggleCheck(view, ParanoiaHelper.hideSettings) { ParanoiaHelper.hideSettings = it }
+            SET_PANIC_CODE -> showNumericCodeDialog(
+                title = LocaleController.getString(R.string.TelegatorPanicCodeSet),
+                hint = "4–16 digits",
+                onSave = { PanicCodeHelper.panicCode = it }
+            )
+            SET_SAFE_CODE -> showNumericCodeDialog(
+                title = LocaleController.getString(R.string.TelegatorSafeCodeSet),
+                hint = "4–16 digits",
+                onSave = { PanicCodeHelper.safeCode = it }
+            )
+        }
+    }
+
+    private fun showNumericCodeDialog(title: String, hint: String, onSave: (String) -> Unit) {
+        showInputDialog(fragment = this, title = title, hint = hint) { code ->
+            val trimmed = code.trim()
+            if (trimmed.isNotEmpty() && !PanicCodeHelper.isValidCode(trimmed)) {
+                BulletinFactory.of(this)
+                    .createErrorBulletin("Code must be 4–16 digits (numbers only)")
+                    .show()
+                return@showInputDialog false
+            }
+            onSave(trimmed)
+            listView.adapter.update(true)
+            BulletinFactory.of(this)
+                .createSuccessBulletin(if (trimmed.isEmpty()) "Code cleared" else "Code saved")
+                .show()
+            true
         }
     }
 
@@ -259,6 +305,8 @@ class ParanoiaActivity : SettingsPageActivity() {
     companion object {
         private val SELECT_CHATS = InuUtils.generateId()
         private val SET_CODE = InuUtils.generateId()
+        private val SET_PANIC_CODE = InuUtils.generateId()
+        private val SET_SAFE_CODE = InuUtils.generateId()
         private val SELECT_ENTER_ACCOUNT = InuUtils.generateId()
         private val TOGGLE_WHITELIST = InuUtils.generateId()
         private val TOGGLE_LAUNCHER_SHORTCUT = InuUtils.generateId()
@@ -292,6 +340,8 @@ class ParanoiaActivity : SettingsPageActivity() {
                 SearchRegistry.Entry("paranoia-hide-folders", R.string.InuParanoiaHideFolders, TOGGLE_HIDE_FOLDERS),
                 SearchRegistry.Entry("paranoia-hide-my-stories", R.string.InuParanoiaHideMyStories, TOGGLE_HIDE_MY_STORIES),
                 SearchRegistry.Entry("paranoia-disable-notifications", R.string.InuParanoiaDisableNotifications, TOGGLE_DISABLE_NOTIFICATIONS),
+                SearchRegistry.Entry("paranoia-panic-code", R.string.TelegatorPanicCodeSet, SET_PANIC_CODE),
+                SearchRegistry.Entry("paranoia-safe-code", R.string.TelegatorSafeCodeSet, SET_SAFE_CODE),
             ),
         )
     }

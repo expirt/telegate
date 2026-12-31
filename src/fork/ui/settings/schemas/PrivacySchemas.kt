@@ -86,6 +86,7 @@ internal object PrivacySchemas {
         section(R.string.DataSettings) {
             toggle(InuConfig.DISABLE_DRAFT_UPLOAD, R.string.InuDisableDraftUpload, R.string.InuDisableDraftUploadInfo)
             toggle(InuConfig.DISABLE_TELEMETRY, R.string.InuDisableTelemetry, R.string.InuDisableTelemetryInfo)
+            toggle(InuConfig.STRIP_MEDIA_METADATA, R.string.TelegatorStripMediaMetadata, R.string.TelegatorStripMediaMetadataInfo)
         }
         section(R.string.InuCallsSection) {
             toggle(InuConfig.FORCE_RELAY_CALLS, R.string.InuForceRelayCalls, R.string.InuForceRelayCallsInfo)

@@ -367,8 +367,23 @@ object ParanoiaHelper {
 
     @JvmStatic
     fun matchesExitCode(query: String?): Boolean {
-        if (!isParanoia() || query.isNullOrBlank()) return false
-        return SecretHash.verify(prefs, "exitHash", "exitSalt", query.trim())
+        if (query.isNullOrBlank()) return false
+        val trimmed = query.trim()
+        val action = PanicCodeHelper.handleCode(trimmed)
+        if (action == "panic" || action == "safe") return false
+        if (!isParanoia()) return false
+        return SecretHash.verify(prefs, "exitHash", "exitSalt", trimmed)
+    }
+
+    internal fun setParanoiaEnabledForCode(value: Boolean) {
+        if (value) {
+            if (disguiseIcon) enableDisguise()
+        } else {
+            disableDisguise()
+        }
+        prefs.edit(commit = true) { putBoolean("paranoia", value) }
+        paranoiaCache = value
+        disguisedCache = null
     }
 
     fun enableParanoia(fragment: BaseFragment) {
