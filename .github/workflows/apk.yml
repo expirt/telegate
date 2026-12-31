@@ -293,6 +293,9 @@ jobs:
         run: |
           ENGINE_PUBLIC_KEY=$(cat ../src/engine/public-key.spki)
           OUT_APK="TMessagesProj_App/build/outputs/apk/release/app.apk"
+          TELEGATOR_VER=$(tr -d '[:space:]' < ../VERSION)
+          echo "Using Telegator versionName=$TELEGATOR_VER (versionCode unchanged)"
+          sed -i "s|versionName rootProject.ext.verName|versionName \"${TELEGATOR_VER}\"|g" TMessagesProj_App/build.gradle
           echo "Running :TMessagesProj_App:assembleRelease (INU_BUILD_TYPE=$INU_BUILD_TYPE)"
           ./gradlew --no-daemon :TMessagesProj_App:assembleRelease \
             -Pinu.external.engines=true -Pinu.engine.hostBuild="$COMMIT_ID" \
