@@ -139,6 +139,10 @@ internal object ChatSchemas {
                 80f, 600f, 20f,
                 visible = { InuConfig.IOS_MESSAGE_MENU.value },
             )
+            choice(
+                InuConfig.DROP_BAR_STYLE, R.string.TelegatorDropBarStyle,
+                listOf(R.string.TelegatorDropBarRichFlavor, R.string.TelegatorDropBarMaterial),
+            )
             splitCheck("selection-process-text", R.string.InuSelectionProcessText, R.string.InuSelectionProcessTextInfo, InuConfig.SELECTION_PROCESS_TEXT) {
                 ProcessTextActivity()
             }

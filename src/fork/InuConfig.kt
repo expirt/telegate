@@ -1350,5 +1350,6 @@ object InuConfig {
     @JvmField val WEATHER_LOCATION_ADDRESS = strFlag("weather_location_address", "")
     @JvmField val NO_DOH_PROXY_LOOKUP = flag("no_doh_proxy_lookup")
     @JvmField val STRIP_MEDIA_METADATA = flag("strip_media_metadata")
+    @JvmField val DROP_BAR_STYLE = intFlag("drop_bar_style", 0)
     val RELEASE1_DEFAULTS_FROZEN = flag("entiny_release1_defaults_frozen", exportable = false)
 }

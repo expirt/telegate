@@ -2936,6 +2936,9 @@
     <string name="TelegatorStripMediaMetadata">Strip metadata from outgoing files</string>
     <string name="TelegatorStripMediaMetadataInfo">Losslessly strips EXIF/GPS/XMP/IPTC/comment metadata from JPEG and PNG files before sending.</string>
     <string name="TelegatorDatabaseBackup">Database Backup</string>
+    <string name="TelegatorDropBarStyle">Drop-to-chat bar style</string>
+    <string name="TelegatorDropBarRichFlavor">Rich Flavor</string>
+    <string name="TelegatorDropBarMaterial">Material Design</string>
     <string name="TelegatorArchiveExport">Export archive DB to Download</string>
     <string name="TelegatorArchiveImport">Import archive DB (Telegator / AyuGram / NigramX)</string>
     <string name="TelegatorPanicCodeSet">Panic code (4–16 digits)</string>
