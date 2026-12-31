@@ -40,26 +40,66 @@ object ChatDropFilesHelper {
 
     private val attached = WeakHashMap<View, Boolean>()
     private val overlays = WeakHashMap<View, View>()
+    private val pendingHide = WeakHashMap<View, Runnable>()
+    private val childTargets = WeakHashMap<View, List<View>>()
 
     @JvmStatic
     fun onFragmentResume(fragment: BaseFragment) {
         if (fragment !is ChatActivity) return
         val activity = fragment.parentActivity ?: return
         val decor = activity.window?.decorView ?: return
-        decor.setOnDragListener { _, event ->
-            handleDrag(fragment, decor, event)
+
+        decor.setOnDragListener { v, event ->
+            handleDrag(fragment, decor, v, event, forceOverInput = false)
         }
         attached[decor] = true
+
+        // Attach the same drag listener directly to the input bar and its EditText children
+        // so Android never steals the drag onto EditText (which hides decor's glow and shows
+        // "Unsupported attachment" on drop).
+        decor.post { attachInputBarListeners(fragment, decor) }
+    }
+
+    private fun attachInputBarListeners(chat: ChatActivity, decor: View) {
+        val enterView = runCatching { chat.chatActivityEnterView }.getOrNull() ?: return
+        val targets = LinkedHashSet<View>()
+        targets.add(enterView)
+        runCatching { enterView.messageEditTextContainer }.getOrNull()?.let { targets.add(it) }
+        runCatching { enterView.messageEditText }.getOrNull()?.let { targets.add(it) }
+        runCatching { enterView.editField }.getOrNull()?.let { targets.add(it) }
+        val list = targets.toList()
+        for (t in list) {
+            t.setOnDragListener { v, event ->
+                handleDrag(chat, decor, v, event, forceOverInput = true)
+            }
+        }
+        childTargets[decor] = list
     }
 
     @JvmStatic
     fun onFragmentPause(fragment: BaseFragment) {
         if (fragment !is ChatActivity) return
         val decor = fragment.parentActivity?.window?.decorView ?: return
+        cancelPendingHide(decor)
         hideOverlay(decor)
+        childTargets.remove(decor)?.forEach { it.setOnDragListener(null) }
         if (attached.remove(decor) != null) {
             decor.setOnDragListener(null)
         }
+    }
+
+    private fun cancelPendingHide(decor: View) {
+        pendingHide.remove(decor)?.let { decor.removeCallbacks(it) }
+    }
+
+    private fun scheduleHideOverlay(decor: View) {
+        cancelPendingHide(decor)
+        val r = Runnable {
+            pendingHide.remove(decor)
+            hideOverlay(decor)
+        }
+        pendingHide[decor] = r
+        decor.postDelayed(r, 90L)
     }
 
     @JvmStatic
@@ -110,41 +150,74 @@ object ChatDropFilesHelper {
         return Rect(dp(8f), barTop, decor.width - dp(8f), barBottom)
     }
 
-    private fun isOverInputBar(chat: ChatActivity, decor: View, y: Float): Boolean {
+    private fun isOverInputBar(chat: ChatActivity, decor: View, source: View, event: DragEvent, forceOverInput: Boolean): Boolean {
+        if (forceOverInput) return true
         val r = inputBarBounds(chat, decor)
-        return y >= (r.top - dp(12f)) && y <= (r.bottom + dp(12f))
+        val sLoc = IntArray(2)
+        val dLoc = IntArray(2)
+        source.getLocationOnScreen(sLoc)
+        decor.getLocationOnScreen(dLoc)
+        val xInDecor = event.x + (sLoc[0] - dLoc[0])
+        val yInDecor = event.y + (sLoc[1] - dLoc[1])
+        val pad = dp(24f)
+        return xInDecor >= (r.left - pad) &&
+            xInDecor <= (r.right + pad) &&
+            yInDecor >= (r.top - pad) &&
+            yInDecor <= (r.bottom + pad)
     }
 
-    private fun handleDrag(chat: ChatActivity, decor: View, event: DragEvent): Boolean {
+    private fun isFileDrag(event: DragEvent): Boolean {
+        val desc = event.clipDescription ?: return false
+        if (desc.mimeTypeCount == 0) return false
+        // Accept any non-plain-text drag (files, images, videos, archives, octet-stream, etc.)
+        for (i in 0 until desc.mimeTypeCount) {
+            val mt = desc.getMimeType(i) ?: continue
+            if (mt != "text/plain" && mt != "text/html") return true
+        }
+        return false
+    }
+
+    private fun handleDrag(chat: ChatActivity, decor: View, source: View, event: DragEvent, forceOverInput: Boolean): Boolean {
         return when (event.action) {
             DragEvent.ACTION_DRAG_STARTED -> {
-                val desc = event.clipDescription
-                val accept = desc != null && desc.mimeTypeCount > 0
-                Log.i(TAG, "ACTION_DRAG_STARTED accept=$accept")
+                val accept = isFileDrag(event)
+                if (!forceOverInput) {
+                    Log.i(TAG, "ACTION_DRAG_STARTED accept=$accept")
+                    if (accept) attachInputBarListeners(chat, decor)
+                }
                 accept
             }
             DragEvent.ACTION_DRAG_ENTERED -> {
-                showOrUpdateGlow(chat, decor, highlighted = false)
+                cancelPendingHide(decor)
+                val over = isOverInputBar(chat, decor, source, event, forceOverInput)
+                showOrUpdateGlow(chat, decor, highlighted = over)
                 true
             }
             DragEvent.ACTION_DRAG_LOCATION -> {
-                showOrUpdateGlow(chat, decor, highlighted = isOverInputBar(chat, decor, event.y))
+                cancelPendingHide(decor)
+                val over = isOverInputBar(chat, decor, source, event, forceOverInput)
+                showOrUpdateGlow(chat, decor, highlighted = over)
                 true
             }
-            DragEvent.ACTION_DRAG_EXITED,
+            DragEvent.ACTION_DRAG_EXITED -> {
+                // Delay briefly so transitioning between decorView and child EditText never flickers/hides the glow.
+                scheduleHideOverlay(decor)
+                true
+            }
             DragEvent.ACTION_DRAG_ENDED -> {
+                cancelPendingHide(decor)
                 hideOverlay(decor)
                 true
             }
             DragEvent.ACTION_DROP -> {
-                val overInput = isOverInputBar(chat, decor, event.y)
+                cancelPendingHide(decor)
+                val overInput = isOverInputBar(chat, decor, source, event, forceOverInput)
                 hideOverlay(decor)
-                Log.i(TAG, "ACTION_DROP y=${event.y} overInput=$overInput dialog=${chat.dialogId}")
-                if (!overInput) return false
                 val clip = event.clipData ?: return false
-                val activity = chat.parentActivity ?: return false
                 val uris = extractUris(clip)
-                if (uris.isEmpty()) return false
+                Log.i(TAG, "ACTION_DROP src=${source.javaClass.simpleName} overInput=$overInput uris=${uris.size} dialog=${chat.dialogId}")
+                if (!overInput || uris.isEmpty()) return false
+                val activity = chat.parentActivity ?: return false
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                     runCatching { activity.requestDragAndDropPermissions(event) }
                 }
