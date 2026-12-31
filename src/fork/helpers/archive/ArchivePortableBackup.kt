@@ -8,6 +8,8 @@ import desu.inugram.helpers.useCursor
 import org.json.JSONArray
 import org.json.JSONObject
 import org.telegram.messenger.FileLog
+import org.telegram.messenger.MessagesStorage
+import org.telegram.messenger.UserConfig
 import org.telegram.tgnet.NativeByteBuffer
 import org.telegram.tgnet.SerializedData
 import org.telegram.tgnet.TLRPC
@@ -459,6 +461,8 @@ object ArchivePortableBackup {
         var delSkipped = 0
         var editAdded = 0
         var editSkipped = 0
+        val toRestoreInChat = ArrayList<Pair<Long, TLRPC.Message>>()
+        val activeUserId = UserConfig.getInstance(account).getClientUserId()
 
         ArchiveDatabase.write(account) { archive ->
             val db = archive.db
@@ -482,10 +486,13 @@ object ArchivePortableBackup {
                     } else {
                         delSkipped++
                     }
-                    continue
+                } else {
+                    db.insertDeleted(uid, row.dialogId, row.msgId, row.fromId, row.date, row.deletedAt, row.text, blob)
+                    delAdded++
                 }
-                db.insertDeleted(uid, row.dialogId, row.msgId, row.fromId, row.date, row.deletedAt, row.text, blob)
-                delAdded++
+                if (blob != null && (uid == activeUserId || uid == fallbackUid)) {
+                    deserializeMessage(blob)?.let { toRestoreInChat.add(row.dialogId to it) }
+                }
             }
 
             for (row in editRows) {
@@ -503,7 +510,71 @@ object ArchivePortableBackup {
             }
         }
 
+        if (toRestoreInChat.isNotEmpty()) {
+            injectIntoMessagesStorage(account, toRestoreInChat)
+        }
+
         return ImportResult(delAdded, delUpdated, delSkipped, editAdded, editSkipped, formatLabel)
+    }
+
+    private fun deserializeMessage(blob: ByteArray): TLRPC.Message? {
+        return try {
+            val data = SerializedData(blob)
+            val constructor = data.readInt32(false)
+            val msg = TLRPC.Message.TLdeserialize(data, constructor, false)
+            data.cleanup()
+            if (msg != null) {
+                msg.dialog_id = org.telegram.messenger.MessageObject.getDialogId(msg)
+            }
+            msg
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /**
+     * Injects imported deleted messages into Telegram's messages_v2 storage so they
+     * appear inline inside normal chats (not only inside the Deleted Messages viewer).
+     * Never overwrites messages that already exist in messages_v2.
+     */
+    private fun injectIntoMessagesStorage(account: Int, items: List<Pair<Long, TLRPC.Message>>) {
+        val storage = MessagesStorage.getInstance(account) ?: return
+        val byDialog = items.groupBy({ it.first }, { it.second })
+        storage.storageQueue.postRunnable {
+            val db = storage.database ?: return@postRunnable
+            val missing = ArrayList<TLRPC.Message>()
+            for ((dialogId, msgs) in byDialog) {
+                if (dialogId == 0L) continue
+                val existing = HashSet<Int>()
+                val ids = msgs.map { it.id }.distinct()
+                for (batch in ids.chunked(200)) {
+                    val placeholders = batch.joinToString(",") { "?" }
+                    runCatching {
+                        db.queryFinalized(
+                            "SELECT mid FROM messages_v2 WHERE uid = ? AND mid IN ($placeholders)",
+                            dialogId,
+                            *batch.toTypedArray()
+                        ).useCursor { c ->
+                            while (c.next()) existing.add(c.intValue(0))
+                        }
+                    }
+                }
+                for (m in msgs) {
+                    if (m.id != 0 && m.id !in existing) {
+                        m.dialog_id = dialogId
+                        missing.add(m)
+                    }
+                }
+            }
+            if (missing.isEmpty()) return@postRunnable
+            for (batch in missing.chunked(100)) {
+                runCatching {
+                    storage.putMessages(ArrayList(batch), true, false, false, 0, 0, 0)
+                }.onFailure { t ->
+                    FileLog.w("ArchivePortableBackup: putMessages failed: ${t.message}")
+                }
+            }
+        }
     }
 
     private fun toPeer(id: Long): TLRPC.Peer = when {
