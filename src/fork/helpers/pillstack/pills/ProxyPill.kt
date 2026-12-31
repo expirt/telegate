@@ -70,12 +70,12 @@ class ProxyPill(context: Context, resourcesProvider: Theme.ResourcesProvider?) :
             if (connected) {
                 val ping = cachedTgwsPingMs
                 iconView.setImageResource(R.drawable.proxy_on_solar)
-                text = if (ping > 0) "TG-WS " + LocaleController.formatString(R.string.InuPillStackProxyPing, ping)
-                else "TG-WS " + LocaleController.getString(R.string.MenuProxyConnected)
+                text = if (ping > 0) LocaleController.formatString(R.string.InuPillStackProxyPing, ping)
+                else LocaleController.getString(R.string.MenuProxyConnected)
                 stopLoading()
             } else {
                 iconView.setImageResource(R.drawable.proxy_off_solar)
-                text = "TG-WS " + LocaleController.getString(R.string.MenuProxyConnecting)
+                text = LocaleController.getString(R.string.MenuProxyConnecting)
                 startLoading()
             }
         } else if (!enabled || SharedConfig.currentProxy == null) {

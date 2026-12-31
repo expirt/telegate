@@ -2,6 +2,7 @@ package desu.inugram.helpers.restrictions
 
 import desu.inugram.InuHooks
 import desu.inugram.InuConfig
+import desu.inugram.helpers.archive.DeletedMessagesHelper
 import desu.inugram.helpers.chat.ChatResendHelper
 import desu.inugram.helpers.security.SelfDestructHelper
 import org.telegram.messenger.AndroidUtilities
@@ -113,11 +114,13 @@ object RestrictedFeaturesHelper {
         while (it.hasNext()) {
             val msg = it.next()
             if (msg.id <= 0) continue
+            // entiny: deleted kept messages no longer exist on the server, so route them through the rich re-send path
+            val deletedKept = DeletedMessagesHelper.isKept(msg) && !DialogObject.isEncryptedDialog(msg.dialogId)
             // entiny: cloud view-once media joins the force-forward re-upload path when the one-time gate is bypassed
             val onceView = (msg.messageOwner?.media?.ttl_seconds ?: 0) != 0 &&
                 SelfDestructHelper.shouldPreserveMedia(msg.dialogId) &&
                 !DialogObject.isEncryptedDialog(msg.dialogId)
-            if (!onceView) {
+            if (!deletedKept && !onceView) {
                 if (msg.needDrawBluredPreview()) continue
                 if ((msg.messageOwner?.media?.ttl_seconds ?: 0) != 0) continue
                 if (DialogObject.isEncryptedDialog(msg.dialogId)) continue
