@@ -12,20 +12,27 @@ import org.telegram.tgnet.NativeByteBuffer
 import org.telegram.tgnet.SerializedData
 import org.telegram.tgnet.TLRPC
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.zip.Deflater
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 
 /**
  * Portable Export & Import + Translator for Telegator's deleted/edited archive database.
  *
  * Exports:
+ *  - .sqlite (VACUUM-compacted SQLite with AyuGram/NigramX-compatible tables + raw message BLOB)
+ *  - .sqlite.gz (level-9 GZIP-compressed .sqlite for maximum lossless compression)
  *  - .json (portable JSON archive)
- *  - .db (SQLite database using AyuGram/NigramX-compatible DeletedMessage / EditedMessage tables)
  *
  * Imports (via local file picker or File):
- *  - Telegator .json / AyuGram / NigramX .json
- *  - Telegator .db / AyuGram / NigramX .db
+ *  - .sqlite / .db / .sqlite3 (auto-detected by SQLite magic header)
+ *  - .sqlite.gz / .gz (auto-detected by GZIP magic header 0x1F 0x8B)
+ *  - .json / .json array
  *
  * Properly preserves per-account owner user_id separately from sender from_id,
  * serializes TLRPC.TL_message BLOBs via NativeByteBuffer so imported deleted messages
@@ -60,9 +67,10 @@ object ArchivePortableBackup {
         val ed = ArrayList<EditRow>()
         ArchiveDatabase.read(account) { archive ->
             archive.db.queryFinalized(
-                "SELECT user_id, dialog_id, msg_id, from_id, date, deleted_at, text FROM entiny_deleted WHERE ${archive.own} ORDER BY dialog_id, msg_id"
+                "SELECT user_id, dialog_id, msg_id, from_id, date, deleted_at, text, message FROM entiny_deleted WHERE ${archive.own} ORDER BY dialog_id, msg_id"
             ).useCursor { c ->
                 while (c.next()) {
+                    val blob = if (c.isNull(7)) null else c.byteArrayValue(7)
                     del.add(
                         DeletedRow(
                             ownerUserId = c.longValue(0),
@@ -71,7 +79,8 @@ object ArchivePortableBackup {
                             fromId = if (c.isNull(3)) 0L else c.longValue(3),
                             date = if (c.isNull(4)) 0L else c.longValue(4),
                             deletedAt = if (c.isNull(5)) 0L else c.longValue(5),
-                            text = if (c.isNull(6)) "" else c.stringValue(6)
+                            text = if (c.isNull(6)) "" else c.stringValue(6),
+                            rawBlob = blob
                         )
                     )
                 }
@@ -140,17 +149,48 @@ object ArchivePortableBackup {
 
     fun exportToSqlite(context: Context, account: Int): File {
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-        val outFile = File(exportDir(context), "archive-$stamp.db")
+        val outFile = File(exportDir(context), "archive-$stamp.sqlite")
+        if (outFile.exists()) outFile.delete()
+        writeSqliteFile(account, outFile)
+        return outFile
+    }
+
+    fun exportToSqliteCompressed(context: Context, account: Int): File {
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+        val tempDb = File(context.cacheDir, "archive-export-$stamp.sqlite")
+        val outFile = File(exportDir(context), "archive-$stamp.sqlite.gz")
+        if (outFile.exists()) outFile.delete()
+        try {
+            writeSqliteFile(account, tempDb)
+            FileInputStream(tempDb).use { input ->
+                object : GZIPOutputStream(FileOutputStream(outFile), 65536) {
+                    init {
+                        def.setLevel(Deflater.BEST_COMPRESSION)
+                    }
+                }.use { gz ->
+                    input.copyTo(gz, bufferSize = 65536)
+                }
+            }
+            return outFile
+        } finally {
+            runCatching { tempDb.delete() }
+        }
+    }
+
+    private fun writeSqliteFile(account: Int, outFile: File) {
         if (outFile.exists()) outFile.delete()
         val (del, ed) = collectRows(account)
 
         val db = AndroidSQLiteDatabase.openOrCreateDatabase(outFile, null)
         try {
+            db.rawQuery("PRAGMA journal_mode = DELETE", null).use { it.moveToFirst() }
+            db.execSQL("PRAGMA page_size = 4096")
+            db.execSQL("PRAGMA auto_vacuum = NONE")
             db.execSQL(
                 "CREATE TABLE DeletedMessage(" +
                     "fakeId INTEGER PRIMARY KEY AUTOINCREMENT, " +
                     "userId INTEGER, dialogId INTEGER, fromId INTEGER, " +
-                    "messageId INTEGER, date INTEGER, entityCreateDate INTEGER, text TEXT)"
+                    "messageId INTEGER, date INTEGER, entityCreateDate INTEGER, text TEXT, message BLOB)"
             )
             db.execSQL(
                 "CREATE TABLE EditedMessage(" +
@@ -161,7 +201,7 @@ object ArchivePortableBackup {
             db.beginTransaction()
             try {
                 val delStmt = db.compileStatement(
-                    "INSERT INTO DeletedMessage(userId, dialogId, fromId, messageId, date, entityCreateDate, text) VALUES(?, ?, ?, ?, ?, ?, ?)"
+                    "INSERT INTO DeletedMessage(userId, dialogId, fromId, messageId, date, entityCreateDate, text, message) VALUES(?, ?, ?, ?, ?, ?, ?, ?)"
                 )
                 for (r in del) {
                     delStmt.clearBindings()
@@ -172,6 +212,8 @@ object ArchivePortableBackup {
                     delStmt.bindLong(5, r.date)
                     delStmt.bindLong(6, r.deletedAt)
                     delStmt.bindString(7, r.text)
+                    val blob = r.rawBlob
+                    if (blob != null) delStmt.bindBlob(8, blob) else delStmt.bindNull(8)
                     delStmt.executeInsert()
                 }
                 delStmt.close()
@@ -196,10 +238,10 @@ object ArchivePortableBackup {
             } finally {
                 db.endTransaction()
             }
+            db.execSQL("VACUUM")
         } finally {
             runCatching { db.close() }
         }
-        return outFile
     }
 
     fun importFromUri(context: Context, account: Int, uri: Uri): ImportResult {
@@ -218,11 +260,24 @@ object ArchivePortableBackup {
 
     fun importFromFile(account: Int, file: File): ImportResult {
         require(file.isFile && file.length() > 0L) { "File is empty or missing" }
-        val head = file.inputStream().use { ins ->
+        val headBytes = file.inputStream().use { ins ->
             val buf = ByteArray(16)
             val n = ins.read(buf)
-            if (n > 0) String(buf, 0, n, Charsets.US_ASCII) else ""
+            if (n > 0) buf.copyOf(n) else ByteArray(0)
         }
+        if (headBytes.size >= 2 && headBytes[0] == 0x1F.toByte() && headBytes[1] == 0x8B.toByte()) {
+            val temp = File(file.parentFile ?: File("/data/local/tmp"), "archive-gunzip-${System.currentTimeMillis()}.tmp")
+            return try {
+                GZIPInputStream(FileInputStream(file), 65536).use { gz ->
+                    FileOutputStream(temp).use { out -> gz.copyTo(out, bufferSize = 65536) }
+                }
+                val res = importFromFile(account, temp)
+                if (res.formatDetected == ".sqlite") res.copy(formatDetected = ".sqlite.gz") else res
+            } finally {
+                runCatching { temp.delete() }
+            }
+        }
+        val head = String(headBytes, Charsets.US_ASCII)
         return if (head.startsWith("SQLite format 3")) {
             importFromSqlite(account, file)
         } else {
@@ -237,7 +292,8 @@ object ArchivePortableBackup {
         val fromId: Long,
         val date: Long,
         val deletedAt: Long,
-        val text: String
+        val text: String,
+        val rawBlob: ByteArray? = null
     )
 
     private data class EditRow(
@@ -320,7 +376,7 @@ object ArchivePortableBackup {
             if (editTable != null) {
                 readEditSqlite(db, editTable, editRows)
             }
-            return insertDeduplicated(account, deletedRows, editRows, ".db")
+            return insertDeduplicated(account, deletedRows, editRows, ".sqlite")
         } finally {
             runCatching { db.close() }
         }
@@ -349,6 +405,7 @@ object ArchivePortableBackup {
         val cDate = col("date", "createdat")
         val cDel = col("deleted_at", "deletedat", "deletedate", "entitycreatedate")
         val cText = col("text", "message", "body")
+        val cBlob = col("message")
         db.rawQuery("SELECT * FROM `$table`", null).use { c ->
             while (c.moveToNext()) {
                 val dialogId = c.getLong(cDialog)
@@ -358,8 +415,9 @@ object ArchivePortableBackup {
                 val fromId = if (cFrom >= 0 && !c.isNull(cFrom)) c.getLong(cFrom) else 0L
                 val date = if (cDate >= 0 && !c.isNull(cDate)) c.getLong(cDate) else 0L
                 val delAt = if (cDel >= 0 && !c.isNull(cDel)) c.getLong(cDel) else date
-                val text = if (cText >= 0 && !c.isNull(cText)) c.getString(cText) ?: "" else ""
-                out.add(DeletedRow(ownerUid, dialogId, msgId, fromId, date, delAt, text))
+                val rawBlob = if (cBlob >= 0 && !c.isNull(cBlob) && c.getType(cBlob) == android.database.Cursor.FIELD_TYPE_BLOB) c.getBlob(cBlob) else null
+                val text = if (cText >= 0 && !c.isNull(cText) && c.getType(cText) == android.database.Cursor.FIELD_TYPE_STRING) c.getString(cText) ?: "" else ""
+                out.add(DeletedRow(ownerUid, dialogId, msgId, fromId, date, delAt, text, rawBlob))
             }
         }
     }
@@ -408,7 +466,7 @@ object ArchivePortableBackup {
 
             for (row in deletedRows) {
                 val uid = if (row.ownerUserId != 0L) row.ownerUserId else fallbackUid
-                val blob = serializeDeletedMessage(uid, row.dialogId, row.msgId, row.fromId, row.date, row.text)
+                val blob = row.rawBlob ?: serializeDeletedMessage(uid, row.dialogId, row.msgId, row.fromId, row.date, row.text)
                 val exists = db.executeInt(
                     "SELECT 1 FROM entiny_deleted WHERE user_id = ? AND dialog_id = ? AND msg_id = ? LIMIT 1",
                     uid, row.dialogId, row.msgId

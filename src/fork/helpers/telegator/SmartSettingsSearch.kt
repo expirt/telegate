@@ -77,8 +77,8 @@ object SmartSettingsSearch {
         Entry(
             "restore-from-file",
             "Restore from file",
-            "Import a deleted/edited message archive from a local .db or .json file with deduplication and inline chat restoration.",
-            listOf("restore from file", "import database", "ayugram", "ayu", "sqlite", "db", "json"),
+            "Import a deleted/edited message archive from a local .sqlite, .sqlite.gz, or .json file with deduplication and lossless inline chat restoration.",
+            listOf("restore from file", "import database", "ayugram", "ayu", "sqlite", "gz", "json"),
         ),
         Entry(
             "backup-export",

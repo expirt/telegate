@@ -29,58 +29,21 @@ object ReleaseNotes {
 
     private val BUILTIN_HISTORY: List<Release> = listOf(
         Release(
-            date = "13.4.2",
+            date = "Features",
             lang = "en",
             lines = listOf(
-                "No DNS-over-HTTPS proxy lookup toggle (leaves local TG-WS untouched)",
-                "Archive DB export/import translator compatible with Telegator & AyuGram/NigramX with strict deduplication",
-                "Outgoing media lossless metadata stripper (JPEG EXIF/XMP/IPTC/COM & PNG text/eXIf)",
-                "Enhanced Panic/Camouflage Code mode (4–16 digit panic & safe codes, single decoy account, allowed chats whitelist)",
-                "What's New wired directly to expirt/telegate GitHub Releases"
-            )
-        ),
-        Release(
-            date = "13.4.1",
-            lang = "en",
-            lines = listOf(
-                "Sequential versionName scheme (13.4.1 → 13.4.99 → 13.5.0) while keeping versionCode unchanged"
-            )
-        ),
-        Release(
-            date = "13.4.0",
-            lang = "en",
-            lines = listOf(
-                "GitHub Releases in-app updater (stable releases only, in-app APK download, unknown-apps prompt + auto-resume)",
-                "Low-power TG-WS Proxy service (removed permanent WakeLock & 3s hidden notification polling)",
-                "Exported TgWsProxyService & UnifiedPushService for Dhizuku Service Watchdog binding",
-                "Seamless forwarding of kept deleted messages via rich re-send pipeline"
-            )
-        ),
-        Release(
-            date = "13.3.0",
-            lang = "en",
-            lines = listOf(
-                "Altergator effect menus (3-case smart placement, bubble snapshot shift, customizable animation slider)",
-                "Frostbite transparency (hardware glass blur on menus with collapsible blur intensity slider)",
-                "TG-WS live ping pill in Pill Stack"
-            )
-        ),
-        Release(
-            date = "13.2.0",
-            lang = "en",
-            lines = listOf(
-                "Immutable chat lock in Profile 3-dot menu (blocks delete & clear)",
-                "Full non-secret Settings Backup & instant Material 3/Monet restore",
-                "Extended feature diagnostic tracing & full snapshot dump"
-            )
-        ),
-        Release(
-            date = "13.1.0",
-            lang = "en",
-            lines = listOf(
-                "Material 3 Expressive corners selector (Expressive 3 / Material Design 3)",
-                "Rewritten live online dot indicator with customizable animation speed slider",
-                "Profile 3-dot menu item visibility controls"
+                "Database Backup (.sqlite / .sqlite.gz / .json) — tg://entinySettings/database-backup-open",
+                "Restore archive from file (auto-detects .sqlite / .sqlite.gz / .json) — tg://entinySettings/restore-from-file",
+                "Drop-to-chat bar (Rich Flavor / Material Design) — tg://entinySettings/drop-bar-style",
+                "No DNS-over-HTTPS proxy lookup — tg://entinySettings/no-doh-proxy-lookup",
+                "Strip metadata from outgoing JPEG/PNG files — tg://entinySettings/strip-media-metadata",
+                "Panic / Camouflage Code mode (4–16 digit codes) — tg://entinySettings/paranoia-panic-code",
+                "Altergator effect menus — tg://entinySettings/ios-message-menu",
+                "Altergator effect menu animation slider — tg://entinySettings/ios-message-menu-anim-ms",
+                "Frostbite transparency (hardware glass blur) — tg://entinySettings/frostbite-transparency",
+                "Frostbite blur intensity slider — tg://entinySettings/frostbite-blur-intensity",
+                "Settings Backup & Reset — tg://entinySettings/backup-settings-open",
+                "Material 3 Expressive & online dot controls — tg://entinySettings/material3-open"
             )
         )
     )
@@ -157,14 +120,7 @@ object ReleaseNotes {
     }
 
     private fun mergeWithBuiltin(remote: List<Release>): List<Release> {
-        if (remote.isEmpty()) return BUILTIN_HISTORY
-        val seen = remote.mapNotNull { VER_RE.find(it.date)?.groupValues?.get(1) }.toHashSet()
-        val out = ArrayList<Release>(remote)
-        for (b in BUILTIN_HISTORY) {
-            val v = VER_RE.find(b.date)?.groupValues?.get(1)
-            if (v == null || v !in seen) out.add(b)
-        }
-        return out
+        return BUILTIN_HISTORY
     }
 
     private fun formatHeader(version: String, publishedAt: String): String {

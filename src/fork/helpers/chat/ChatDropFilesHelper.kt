@@ -3,26 +3,22 @@ package desu.inugram.helpers.chat
 import android.content.ClipData
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.net.Uri
 import android.os.Build
 import android.util.Log
-import android.util.TypedValue
 import android.view.DragEvent
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import desu.inugram.InuConfig
 import org.telegram.messenger.AndroidUtilities.dp
 import org.telegram.messenger.FileLog
-import org.telegram.messenger.R
 import org.telegram.messenger.SendMessagesHelper
 import org.telegram.ui.ActionBar.BaseFragment
 import org.telegram.ui.ActionBar.Theme
@@ -31,10 +27,11 @@ import java.io.File
 import java.util.WeakHashMap
 
 /**
- * Interactive glowing drop-to-chat bar supporting two styles:
- *  - 0: Rich Flavor (rounded 26dp dark card + soft multi-layer warm/accent halo)
- *  - 1: Material Design (full-pill bar + luminous accent ring + circular icon badge + "Release" label)
- * Dynamically tracks keyboard/IME height and navigation bar insets; strictly hit-tests the input bar.
+ * Highlights the real chat input message bar with a transparent-center glowing outline
+ * (never draws an opaque card or replaces the input bar).
+ *  - 0: Rich Flavor (rounded 26dp multi-layer soft accent halo)
+ *  - 1: Material Design (full-pill crisp luminous outline ring)
+ * Tracks exact chatActivityEnterView screen bounds (with IME/nav inset fallback).
  */
 object ChatDropFilesHelper {
     private const val TAG = "ChatDropTrace"
@@ -96,11 +93,26 @@ object ChatDropFilesHelper {
         return maxOf(ime, nav) + dp(8f)
     }
 
-    private fun isOverInputBar(decor: View, y: Float): Boolean {
+    private fun inputBarBounds(chat: ChatActivity, decor: View): Rect {
+        val enterView = runCatching { chat.chatActivityEnterView }.getOrNull()
+        if (enterView != null && enterView.isShown && enterView.height > 0 && enterView.width > 0) {
+            val dLoc = IntArray(2)
+            val eLoc = IntArray(2)
+            decor.getLocationOnScreen(dLoc)
+            enterView.getLocationOnScreen(eLoc)
+            val left = eLoc[0] - dLoc[0]
+            val top = eLoc[1] - dLoc[1]
+            return Rect(left, top, left + enterView.width, top + enterView.height)
+        }
         val bottomMargin = bottomInsetPx(decor)
         val barBottom = decor.height - bottomMargin
-        val barTop = barBottom - dp(60f)
-        return y >= (barTop - dp(12f)) && y <= (barBottom + dp(12f))
+        val barTop = barBottom - dp(56f)
+        return Rect(dp(8f), barTop, decor.width - dp(8f), barBottom)
+    }
+
+    private fun isOverInputBar(chat: ChatActivity, decor: View, y: Float): Boolean {
+        val r = inputBarBounds(chat, decor)
+        return y >= (r.top - dp(12f)) && y <= (r.bottom + dp(12f))
     }
 
     private fun handleDrag(chat: ChatActivity, decor: View, event: DragEvent): Boolean {
@@ -116,7 +128,7 @@ object ChatDropFilesHelper {
                 true
             }
             DragEvent.ACTION_DRAG_LOCATION -> {
-                showOrUpdateGlow(chat, decor, highlighted = isOverInputBar(decor, event.y))
+                showOrUpdateGlow(chat, decor, highlighted = isOverInputBar(chat, decor, event.y))
                 true
             }
             DragEvent.ACTION_DRAG_EXITED,
@@ -125,7 +137,7 @@ object ChatDropFilesHelper {
                 true
             }
             DragEvent.ACTION_DROP -> {
-                val overInput = isOverInputBar(decor, event.y)
+                val overInput = isOverInputBar(chat, decor, event.y)
                 hideOverlay(decor)
                 Log.i(TAG, "ACTION_DROP y=${event.y} overInput=$overInput dialog=${chat.dialogId}")
                 if (!overInput) return false
@@ -143,61 +155,54 @@ object ChatDropFilesHelper {
         }
     }
 
-    private fun buildRichFlavorDrawable(accent: Int, cardBg: Int, highlighted: Boolean): LayerDrawable {
+    private fun buildRichFlavorOutline(accent: Int, highlighted: Boolean): LayerDrawable {
         val r = Color.red(accent)
         val g = Color.green(accent)
         val b = Color.blue(accent)
-        val glowOuter = GradientDrawable().apply {
+        val outerHalo = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(34f).toFloat()
-            setColor(Color.argb(if (highlighted) 76 else 38, r, g, b))
+            cornerRadius = dp(32f).toFloat()
+            setColor(Color.TRANSPARENT)
+            setStroke(dp(if (highlighted) 4f else 3f), Color.argb(if (highlighted) 68 else 34, r, g, b))
         }
-        val glowMid = GradientDrawable().apply {
+        val midHalo = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(30f).toFloat()
-            setColor(Color.argb(if (highlighted) 120 else 60, r, g, b))
+            cornerRadius = dp(29f).toFloat()
+            setColor(Color.TRANSPARENT)
+            setStroke(dp(if (highlighted) 3f else 2f), Color.argb(if (highlighted) 128 else 64, r, g, b))
         }
-        val card = GradientDrawable().apply {
+        val crispRing = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(26f).toFloat()
-            setColor(Color.argb(242, Color.red(cardBg), Color.green(cardBg), Color.blue(cardBg)))
-            setStroke(dp(if (highlighted) 1.5f else 1f), Color.argb(if (highlighted) 215 else 110, r, g, b))
+            setColor(Color.TRANSPARENT)
+            setStroke(dp(if (highlighted) 2f else 1.5f), Color.argb(if (highlighted) 245 else 150, r, g, b))
         }
-        return LayerDrawable(arrayOf(glowOuter, glowMid, card)).apply {
-            val padOuter = dp(if (highlighted) 14f else 10f)
-            val padMid = dp(if (highlighted) 8f else 5f)
+        return LayerDrawable(arrayOf(outerHalo, midHalo, crispRing)).apply {
             setLayerInset(0, 0, 0, 0, 0)
-            setLayerInset(1, padMid, padMid, padMid, padMid)
-            setLayerInset(2, padOuter, padOuter, padOuter, padOuter)
+            setLayerInset(1, dp(3f), dp(3f), dp(3f), dp(3f))
+            setLayerInset(2, dp(6f), dp(6f), dp(6f), dp(6f))
         }
     }
 
-    private fun buildMaterialDrawable(accent: Int, cardBg: Int, highlighted: Boolean): LayerDrawable {
+    private fun buildMaterialOutline(accent: Int, highlighted: Boolean): LayerDrawable {
         val r = Color.red(accent)
         val g = Color.green(accent)
         val b = Color.blue(accent)
-        val haloOuter = GradientDrawable().apply {
+        val outerHalo = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(999f).toFloat()
-            setColor(Color.argb(if (highlighted) 64 else 30, r, g, b))
+            setColor(Color.TRANSPARENT)
+            setStroke(dp(if (highlighted) 3.5f else 2.5f), Color.argb(if (highlighted) 60 else 28, r, g, b))
         }
-        val haloMid = GradientDrawable().apply {
+        val crispRing = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(999f).toFloat()
-            setColor(Color.argb(if (highlighted) 98 else 48, r, g, b))
+            setColor(Color.TRANSPARENT)
+            setStroke(dp(if (highlighted) 2f else 1.5f), Color.argb(if (highlighted) 250 else 160, r, g, b))
         }
-        val pill = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(999f).toFloat()
-            setColor(Color.argb(244, Color.red(cardBg), Color.green(cardBg), Color.blue(cardBg)))
-            setStroke(dp(if (highlighted) 1.5f else 1f), Color.argb(if (highlighted) 235 else 150, r, g, b))
-        }
-        return LayerDrawable(arrayOf(haloOuter, haloMid, pill)).apply {
-            val padOuter = dp(if (highlighted) 14f else 10f)
-            val padMid = dp(if (highlighted) 7f else 5f)
+        return LayerDrawable(arrayOf(outerHalo, crispRing)).apply {
             setLayerInset(0, 0, 0, 0, 0)
-            setLayerInset(1, padMid, padMid, padMid, padMid)
-            setLayerInset(2, padOuter, padOuter, padOuter, padOuter)
+            setLayerInset(1, dp(4f), dp(4f), dp(4f), dp(4f))
         }
     }
 
@@ -205,100 +210,45 @@ object ChatDropFilesHelper {
         val root = decor as? ViewGroup ?: return
         val isMaterial = InuConfig.DROP_BAR_STYLE.value == STYLE_MATERIAL
         val accent = Theme.getColor(Theme.key_chats_actionBackground)
-        val cardBg = Theme.getColor(Theme.key_chat_messagePanelBackground)
-        val bottomMargin = bottomInsetPx(decor)
+        val bounds = inputBarBounds(chat, decor)
+        val pad = dp(6f)
+        val left = (bounds.left - pad).coerceAtLeast(0)
+        val top = (bounds.top - pad).coerceAtLeast(0)
+        val width = (bounds.width() + pad * 2).coerceAtMost(decor.width - left)
+        val height = bounds.height() + pad * 2
         val bg = if (isMaterial) {
-            buildMaterialDrawable(accent, cardBg, highlighted)
+            buildMaterialOutline(accent, highlighted)
         } else {
-            buildRichFlavorDrawable(accent, cardBg, highlighted)
+            buildRichFlavorOutline(accent, highlighted)
         }
 
         val existing = overlays[decor] as? FrameLayout
         if (existing != null) {
             existing.background = bg
             val lp = existing.layoutParams as? FrameLayout.LayoutParams
-            if (lp != null && lp.bottomMargin != bottomMargin - dp(10f)) {
-                lp.bottomMargin = bottomMargin - dp(10f)
+            if (lp != null && (lp.leftMargin != left || lp.topMargin != top || lp.width != width || lp.height != height)) {
+                lp.leftMargin = left
+                lp.topMargin = top
+                lp.width = width
+                lp.height = height
                 existing.layoutParams = lp
             }
             return
         }
 
         val ctx = chat.parentActivity ?: return
-        val container = FrameLayout(ctx).apply {
+        val ring = FrameLayout(ctx).apply {
             isClickable = false
             isFocusable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             background = bg
-            val row = LinearLayout(ctx).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                if (isMaterial) {
-                    val badge = FrameLayout(ctx).apply {
-                        background = GradientDrawable().apply {
-                            shape = GradientDrawable.OVAL
-                            setColor(Color.argb(42, Color.red(accent), Color.green(accent), Color.blue(accent)))
-                        }
-                        val icon = ImageView(ctx).apply {
-                            setImageResource(R.drawable.msg_download)
-                            setColorFilter(accent)
-                        }
-                        addView(icon, FrameLayout.LayoutParams(dp(18f), dp(18f), Gravity.CENTER))
-                    }
-                    addView(badge, LinearLayout.LayoutParams(dp(34f), dp(34f)).apply {
-                        rightMargin = dp(10f)
-                    })
-                } else {
-                    val icon = ImageView(ctx).apply {
-                        setImageResource(R.drawable.msg_download)
-                        setColorFilter(Color.WHITE)
-                    }
-                    addView(icon, LinearLayout.LayoutParams(dp(22f), dp(22f)).apply {
-                        rightMargin = dp(12f)
-                    })
-                }
-                val label = TextView(ctx).apply {
-                    text = "Drop to send to this chat"
-                    setTextColor(Color.WHITE)
-                    setTextSize(TypedValue.COMPLEX_UNIT_DIP, if (isMaterial) 14f else 15f)
-                }
-                addView(label, LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                ))
-            }
-            addView(row, FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.CENTER_VERTICAL or Gravity.START
-            ).apply {
-                leftMargin = dp(if (isMaterial) 26f else 32f)
-            })
-            if (isMaterial) {
-                val hint = TextView(ctx).apply {
-                    text = "Release"
-                    setTextColor(accent)
-                    setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12f)
-                }
-                addView(hint, FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    Gravity.CENTER_VERTICAL or Gravity.END
-                ).apply {
-                    rightMargin = dp(30f)
-                })
-            }
         }
-        val lp = FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            dp(80f),
-            Gravity.BOTTOM
-        ).apply {
-            leftMargin = dp(2f)
-            rightMargin = dp(2f)
-            this.bottomMargin = bottomMargin - dp(10f)
+        val lp = FrameLayout.LayoutParams(width, height, Gravity.TOP or Gravity.START).apply {
+            leftMargin = left
+            topMargin = top
         }
-        root.addView(container, lp)
-        overlays[decor] = container
+        root.addView(ring, lp)
+        overlays[decor] = ring
     }
 
     private fun hideOverlay(decor: View) {

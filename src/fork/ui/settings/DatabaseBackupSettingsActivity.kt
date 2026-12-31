@@ -292,11 +292,14 @@ class DatabaseBackupSettingsActivity : SettingsPageActivity(), NotificationCente
                 val account = currentAccount
                 AlertDialog.Builder(ctx, getResourceProvider())
                     .setTitle("Export")
-                    .setItems(arrayOf(".db", ".json")) { _, which ->
+                    .setItems(arrayOf(".sqlite", ".sqlite.gz (compressed)", ".json")) { _, which ->
                         org.telegram.messenger.Utilities.globalQueue.postRunnable {
                             val res = runCatching {
-                                if (which == 0) ArchivePortableBackup.exportToSqlite(ctx, account)
-                                else ArchivePortableBackup.exportToJson(ctx, account)
+                                when (which) {
+                                    0 -> ArchivePortableBackup.exportToSqlite(ctx, account)
+                                    1 -> ArchivePortableBackup.exportToSqliteCompressed(ctx, account)
+                                    else -> ArchivePortableBackup.exportToJson(ctx, account)
+                                }
                             }
                             AndroidUtilities.runOnUIThread {
                                 res.onSuccess { f ->

@@ -999,14 +999,18 @@ pub async fn bridge_ws<R, W>(
                     let up = obs_up.load(Ordering::Relaxed);
                     let down = obs_down.load(Ordering::Relaxed);
                     if idle >= 12 && up >= 512 * 1024 {
-                        if let Some(stalled_domain) = crate::balancer::BALANCER.read().get_current_domain_for_dc(obs_dc_num) {
-                            let next = crate::balancer::BALANCER.write().mark_domain_cooldown(
-                                &stalled_domain,
-                                std::time::Duration::from_secs(120),
-                            );
+                        if let Some((stalled_domain, next)) = crate::balancer::BALANCER.write().mark_dc_stalled(
+                            obs_dc_num,
+                            std::time::Duration::from_secs(120),
+                        ) {
                             lwarn!(
                                 "[{}] {} CF upload stall idle={}s ^{} v{} — cooldown {} -> next {:?}",
                                 obs_label, obs_dc, idle, human_bytes(up), human_bytes(down), stalled_domain, next
+                            );
+                        } else {
+                            linfo!(
+                                "[{}] {} CF upload stall idle={}s ^{} v{} — closing stale socket (rotation debounced)",
+                                obs_label, obs_dc, idle, human_bytes(up), human_bytes(down)
                             );
                         }
                         *obs_reason.lock().await = "upstream: cf_upload_stall_rotate".to_string();
@@ -1329,7 +1333,7 @@ async fn cfproxy_acquire_ws(
         return None;
     }
 
-    let ordered = crate::balancer::BALANCER.read().get_domains_for_dc(dc);
+    let ordered = crate::balancer::BALANCER.write().get_domains_for_dc(dc);
     if ordered.is_empty() {
         return None;
     }

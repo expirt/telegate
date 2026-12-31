@@ -2,7 +2,15 @@ package desu.inugram.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.TextPaint
+import android.text.method.LinkMovementMethod
+import android.text.style.ClickableSpan
 import android.util.TypedValue
+import android.view.View
 import android.widget.TextView
 import desu.inugram.helpers.translate.TranslateHelper
 import desu.inugram.helpers.translate.TranslationProviderHelper
@@ -33,6 +41,8 @@ class ChangelogView(
     init {
         setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f)
         setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText))
+        setLinkTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteLinkText))
+        movementMethod = LinkMovementMethod.getInstance()
         setLineSpacing(AndroidUtilities.dp(3f).toFloat(), 1f)
         setPadding(
             AndroidUtilities.dp(23f),
@@ -49,7 +59,24 @@ class ChangelogView(
     }
 
     private fun render() {
-        text = (translated?.takeIf { showTranslation } ?: lines).joinToString("\n") { "– $it" }
+        val raw = (translated?.takeIf { showTranslation } ?: lines).joinToString("\n") { "– $it" }
+        val ssb = SpannableStringBuilder(raw)
+        SLUG_RE.findAll(raw).forEach { m ->
+            val url = m.value
+            ssb.setSpan(object : ClickableSpan() {
+                override fun onClick(widget: View) {
+                    runCatching {
+                        widget.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    }
+                }
+                override fun updateDrawState(ds: TextPaint) {
+                    super.updateDrawState(ds)
+                    ds.color = Theme.getColor(Theme.key_windowBackgroundWhiteLinkText)
+                    ds.isUnderlineText = false
+                }
+            }, m.range.first, m.range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        text = ssb
         alpha = if (loading && showTranslation) 0.5f else 1f
     }
 
@@ -67,6 +94,7 @@ class ChangelogView(
 
     companion object {
         private const val MAX_TEXTS_PER_REQUEST = 20
+        private val SLUG_RE = Regex("""tg://entinySettings/[A-Za-z0-9_-]+""")
 
         private val cache = HashMap<List<String>, List<String>>()
 

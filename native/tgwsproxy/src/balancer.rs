@@ -10,6 +10,10 @@ pub struct Balancer {
     dc_to_domain: HashMap<i32, String>,
     // Global cooldown map (not split by DC, matching Flowseal's _cf_timeout_until).
     cooldown_until: HashMap<String, Instant>,
+    // Per-DC rotation debounce so parallel stalls on the same old domain don't domino-poison new healthy domains.
+    last_rotated: HashMap<i32, Instant>,
+    // Round-robin offset so parallel uploads spread across healthy CF domains instead of hammering one domain.
+    rr_cursor: usize,
 }
 
 pub static BALANCER: Lazy<RwLock<Balancer>> = Lazy::new(|| RwLock::new(Balancer::new()));
@@ -20,6 +24,8 @@ impl Balancer {
             domains: Vec::new(),
             dc_to_domain: HashMap::new(),
             cooldown_until: HashMap::new(),
+            last_rotated: HashMap::new(),
+            rr_cursor: 0,
         }
     }
 
@@ -95,19 +101,36 @@ impl Balancer {
         Some(replacement)
     }
 
-    pub fn get_domains_for_dc(&self, dc_id: i32) -> Vec<String> {
+    /// Marks the DC's currently stalled CF domain on global cooldown and rotates to a healthy domain.
+    /// Debounced per DC (15s) so multiple parallel sockets stalling on the same old domain
+    /// cannot domino-poison freshly rotated healthy domains.
+    pub fn mark_dc_stalled(&mut self, dc_id: i32, duration: Duration) -> Option<(String, Option<String>)> {
         let now = Instant::now();
-        let current_domain = self.dc_to_domain.get(&dc_id).cloned();
+        self.cooldown_until.retain(|_, exp| *exp > now);
+
+        if let Some(last) = self.last_rotated.get(&dc_id) {
+            if now.duration_since(*last) < Duration::from_secs(15) {
+                return None;
+            }
+        }
+
+        let domain = self.dc_to_domain.get(&dc_id)?.clone();
+        if domain.is_empty() {
+            return None;
+        }
+        self.last_rotated.insert(dc_id, now);
+        let next = self.mark_domain_cooldown(&domain, duration);
+        Some((domain, next))
+    }
+
+    pub fn get_domains_for_dc(&mut self, dc_id: i32) -> Vec<String> {
+        let now = Instant::now();
+        self.cooldown_until.retain(|_, exp| *exp > now);
 
         let mut healthy = Vec::new();
         let mut cooled = Vec::new();
 
-        let mut shuffled = self.domains.clone();
-        let mut rng = rand::thread_rng();
-        shuffled.shuffle(&mut rng);
-
-        // Keep current healthy domain at the front
-        if let Some(ref d) = current_domain {
+        for d in &self.domains {
             let is_cooled = self.cooldown_until.get(d).map(|exp| *exp > now).unwrap_or(false);
             if is_cooled {
                 cooled.push(d.clone());
@@ -116,16 +139,16 @@ impl Balancer {
             }
         }
 
-        for d in shuffled {
-            if Some(&d) == current_domain.as_ref() {
-                continue;
-            }
-            let is_cooled = self.cooldown_until.get(&d).map(|exp| *exp > now).unwrap_or(false);
-            if is_cooled {
-                cooled.push(d);
-            } else {
-                healthy.push(d);
-            }
+        // Round-robin across healthy domains so parallel uploads don't pile 17 sockets onto 1 CF domain.
+        if !healthy.is_empty() {
+            let shift = self.rr_cursor % healthy.len();
+            self.rr_cursor = self.rr_cursor.wrapping_add(1);
+            healthy.rotate_left(shift);
+        }
+
+        // Keep current healthy domain tracked for diagnostics / rotation fallback.
+        if let Some(first) = healthy.first() {
+            self.dc_to_domain.insert(dc_id, first.clone());
         }
 
         healthy.extend(cooled);
