@@ -970,10 +970,47 @@ pub async fn bridge_ws<R, W>(
         cancel_down.notify_waiters();
     });
 
+    // Auto-reset blackholed upload sockets (e.g. Cloudflare fallback drops ACK after a 512KB chunk)
+    // without touching ws.reader so frame decoding is never interrupted mid-frame.
+    let stall_up = up_bytes.clone();
+    let stall_down = down_bytes.clone();
+    let stall_la = last_activity.clone();
+    let stall_cancel = cancel.clone();
+    let stall_token = cancel_token.clone();
+    let stall_reason = close_reason_down.clone();
+    let stall_task = tokio::spawn(async move {
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(2));
+        interval.tick().await;
+        let mut ticks: u32 = 0;
+        loop {
+            tokio::select! {
+                _ = stall_token.cancelled() => return,
+                _ = stall_cancel.notified() => return,
+                _ = interval.tick() => {
+                    let up = stall_up.load(Ordering::Relaxed);
+                    let down = stall_down.load(Ordering::Relaxed);
+                    if up >= 32_768 && down == 0 {
+                        let idle = stall_la.lock().await.elapsed();
+                        ticks += 1;
+                        if ticks >= 3 && idle >= std::time::Duration::from_secs(5) {
+                            *stall_reason.lock().await =
+                                "upstream: upload_stall_reset".to_string();
+                            stall_cancel.notify_waiters();
+                            return;
+                        }
+                    } else {
+                        ticks = 0;
+                    }
+                }
+            }
+        }
+    });
+
     let _ = up_task.await;
     let _ = down_task.await;
     cancel.notify_waiters();
     ping_task.abort();
+    stall_task.abort();
 
     let close_reason = {
         let up_r = close_reason_up.lock().await.clone();
