@@ -93,12 +93,14 @@ object FrostbiteHelper {
             cls.contains("MessageMenu") ||
             cls.contains("ScrimPopup") ||
             cls.contains("Reaction") ||
+            cls.contains("Reacted") ||
+            cls.contains("MessageSeen") ||
             cls.contains("SelectAnimatedEmoji") ||
             cls.contains("EmojiAnimationsOverlay") ||
             cls.contains("BigEmoji")
 
     private fun isChatMessageScrimPopup(content: View?, depth: Int = 0): Boolean {
-        if (content == null || depth > 2) return false
+        if (content == null || depth > 5) return false
         if (isExcludedClassName(content.javaClass.name)) return true
         if (content is android.view.ViewGroup) {
             for (i in 0 until content.childCount) {
@@ -108,13 +110,27 @@ object FrostbiteHelper {
         return false
     }
 
+    private fun containsMenuSubItem(content: View?, depth: Int = 0): Boolean {
+        if (content == null || depth > 5) return false
+        if (content.javaClass.name.contains("ActionBarMenuSubItem")) return true
+        if (content is android.view.ViewGroup) {
+            for (i in 0 until content.childCount) {
+                if (containsMenuSubItem(content.getChildAt(i), depth + 1)) return true
+            }
+        }
+        return false
+    }
+
     @JvmStatic
     fun applyToPopup(window: PopupWindow?, content: View?) {
         if (!isEnabled() || window == null) return
         val target = content ?: window.contentView ?: return
-        // Chat message scrim popups and reaction previews already isolate the focused item unblurred.
-        // Adding window-level FLAG_BLUR_BEHIND would blur the crisp tapped message or reaction itself too.
+        // Chat message scrim popups and reaction previews/tooltips already isolate the focused item unblurred.
+        // Adding window-level FLAG_BLUR_BEHIND would blur the crisp tapped message or big reaction emoji too.
         if (isChatMessageScrimPopup(target)) return
+        // Sender-details / compact info popups have no ActionBarMenuSubItem rows; skip window blur
+        // so animated reaction emojis drawn behind them stay sharp and glowing.
+        if (target.javaClass.name.contains("ActionBarPopupWindowLayout") && !containsMenuSubItem(target)) return
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 target.post {
