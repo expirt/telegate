@@ -191,17 +191,6 @@ class DatabaseBackupSettingsActivity : SettingsPageActivity(), NotificationCente
         SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(ts))
 
     override fun fillItems(items: ArrayList<UItem>, adapter: UniversalAdapter) {
-        items.add(UItem.asCustom(CARD_CLOUD, getOrCreateCloudCard()))
-
-        val hasAnyCloud = hasBackup || dbMeta != null
-        val opsEnabled = syncAccount >= 0 && hasAnyCloud && !loading
-        items.add(
-            UItem.asButton(
-                BUTTON_SYNC_NOW,
-                R.drawable.msg_retry,
-                LocaleController.getString(R.string.InuCloudSyncNow),
-            ).setEnabled(syncAccount >= 0 && !loading)
-        )
         items.add(
             UItem.asButton(
                 BUTTON_SYNC_DATABASE,
@@ -253,38 +242,9 @@ class DatabaseBackupSettingsActivity : SettingsPageActivity(), NotificationCente
         )
         items.add(
             UItem.asButton(
-                BUTTON_RESTORE,
-                R.drawable.entiny_backup_restore,
-                LocaleController.getString(R.string.InuCloudRestore),
-            ).setEnabled(opsEnabled)
-        )
-        items.add(
-            UItem.asButton(
                 BUTTON_RESTORE_FILE,
                 R.drawable.msg_download,
                 LocaleController.getString(R.string.TelegatorRestoreFromFile),
-            )
-        )
-        items.add(
-            UItem.asButton(
-                BUTTON_DELETE,
-                R.drawable.entiny_cloud_off,
-                LocaleController.getString(R.string.InuCloudDelete),
-            ).red().setEnabled(opsEnabled)
-        )
-        items.add(
-            UItem.asShadow(
-                AndroidUtilities.replaceLinks(
-                    LocaleController.getString(R.string.InuCloudSyncDesc), resourceProvider
-                )
-            )
-        )
-
-        items.add(
-            UItem.asButton(
-                BUTTON_EXPORT,
-                R.drawable.msg_shareout,
-                LocaleController.getString(R.string.InuBackupExport)
             )
         )
         val autoHeader = autoBackupHeader ?: MenuElementsHeaderCell(context, resourceProvider).also {
@@ -323,13 +283,6 @@ class DatabaseBackupSettingsActivity : SettingsPageActivity(), NotificationCente
                 R.drawable.msg_download,
                 "Import archive DB (pick file)",
             )
-        )
-        items.add(
-            UItem.asButton(
-                BUTTON_RESET,
-                R.drawable.msg_reset_solar,
-                LocaleController.getString(R.string.InuBackupReset)
-            ).red()
         )
         items.add(UItem.asShadow(null))
     }

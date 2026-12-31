@@ -8,6 +8,8 @@ import desu.inugram.helpers.useCursor
 import org.json.JSONArray
 import org.json.JSONObject
 import org.telegram.messenger.FileLog
+import org.telegram.tgnet.SerializedData
+import org.telegram.tgnet.TLRPC
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -312,17 +314,32 @@ object ArchivePortableBackup {
 
             for (row in deletedRows) {
                 val uid = if (row.ownerUserId != 0L) row.ownerUserId else fallbackUid
+                val blob = serializeDeletedMessage(uid, row.dialogId, row.msgId, row.fromId, row.date, row.text)
                 val exists = db.executeInt(
                     "SELECT 1 FROM entiny_deleted WHERE user_id = ? AND dialog_id = ? AND msg_id = ? LIMIT 1",
                     uid, row.dialogId, row.msgId
                 ) != null
                 if (exists) {
-                    delSkipped++
+                    // Backfill missing serialized TLRPC.Message BLOB so previously imported rows
+                    // also render inline inside the normal chat as deleted bubbles.
+                    val hasBlob = db.executeInt(
+                        "SELECT 1 FROM entiny_deleted WHERE user_id = ? AND dialog_id = ? AND msg_id = ? AND message IS NOT NULL LIMIT 1",
+                        uid, row.dialogId, row.msgId
+                    ) != null
+                    if (!hasBlob && blob != null) {
+                        db.finish(
+                            "UPDATE entiny_deleted SET message = ? WHERE user_id = ? AND dialog_id = ? AND msg_id = ? AND message IS NULL",
+                            blob, uid, row.dialogId, row.msgId
+                        )
+                        delAdded++
+                    } else {
+                        delSkipped++
+                    }
                     continue
                 }
                 db.finish(
-                    "INSERT OR IGNORE INTO entiny_deleted(user_id, dialog_id, msg_id, from_id, date, deleted_at, text) VALUES(?, ?, ?, ?, ?, ?, ?)",
-                    uid, row.dialogId, row.msgId, row.fromId, row.date, row.deletedAt, row.text
+                    "INSERT OR IGNORE INTO entiny_deleted(user_id, dialog_id, msg_id, from_id, date, deleted_at, text, message) VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
+                    uid, row.dialogId, row.msgId, row.fromId, row.date, row.deletedAt, row.text, blob
                 )
                 delAdded++
             }
@@ -346,6 +363,43 @@ object ArchivePortableBackup {
         }
 
         return ImportResult(delAdded, delSkipped, editAdded, editSkipped, formatLabel)
+    }
+
+    private fun toPeer(id: Long): TLRPC.Peer = when {
+        id > 0L -> TLRPC.TL_peerUser().apply { user_id = id }
+        id < -1_000_000_000_000L -> TLRPC.TL_peerChannel().apply { channel_id = -(id + 1_000_000_000_000L) }
+        else -> TLRPC.TL_peerChat().apply { chat_id = -id }
+    }
+
+    private fun serializeDeletedMessage(
+        ownerUid: Long,
+        dialogId: Long,
+        msgId: Int,
+        fromId: Long,
+        date: Long,
+        text: String
+    ): ByteArray? {
+        return try {
+            val sender = if (fromId != 0L) fromId else dialogId
+            val msg = TLRPC.TL_message().apply {
+                id = msgId
+                peer_id = toPeer(dialogId)
+                from_id = toPeer(sender)
+                flags = flags or 256 // has from_id
+                this.date = (if (date > 0L) date else (System.currentTimeMillis() / 1000L)).toInt()
+                message = text
+                out = ownerUid != 0L && sender == ownerUid
+                media = TLRPC.TL_messageMediaEmpty()
+            }
+            val data = SerializedData()
+            msg.serializeToStream(data)
+            val bytes = data.toByteArray()
+            data.cleanup()
+            bytes
+        } catch (t: Throwable) {
+            FileLog.w("ArchivePortableBackup: serialize failed for $dialogId/$msgId: ${t.message}")
+            null
+        }
     }
 
     private fun org.telegram.SQLite.SQLiteDatabase.finish(sql: String, vararg args: Any?) {
