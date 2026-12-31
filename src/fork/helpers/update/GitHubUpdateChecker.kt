@@ -95,8 +95,12 @@ object GitHubUpdateChecker {
             if (conn.responseCode != HttpURLConnection.HTTP_OK) return null
             val body = conn.inputStream.bufferedReader().use { it.readText() }
             val json = JSONObject(body)
-            if (json.optBoolean("draft", false)) return null
+            if (json.optBoolean("draft", false) || json.optBoolean("prerelease", false)) return null
             val tagName = json.optString("tag_name").trim()
+            val tagLower = tagName.lowercase()
+            if (listOf("canary", "beta", "alpha", "pre", "rc", "nightly").any { it in tagLower }) {
+                return null
+            }
             val title = json.optString("name").trim().ifEmpty { "Telegator $tagName" }
             val notes = json.optString("body").trim().take(1200)
             val fallbackUrl = json.optString("html_url").trim()
