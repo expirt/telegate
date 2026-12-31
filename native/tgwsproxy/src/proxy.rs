@@ -970,10 +970,45 @@ pub async fn bridge_ws<R, W>(
         cancel_down.notify_waiters();
     });
 
+    // Log-only connection stall observer (NEVER closes or alters sockets)
+    let obs_up = up_bytes.clone();
+    let obs_down = down_bytes.clone();
+    let obs_la = last_activity.clone();
+    let obs_cancel = cancel.clone();
+    let obs_token = cancel_token.clone();
+    let obs_label = label.clone();
+    let obs_dc = dc_tag.clone();
+    let obs_task = tokio::spawn(async move {
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(5));
+        interval.tick().await;
+        let mut last_logged_idle: u64 = 0;
+        loop {
+            tokio::select! {
+                _ = obs_token.cancelled() => return,
+                _ = obs_cancel.notified() => return,
+                _ = interval.tick() => {
+                    let idle = obs_la.lock().await.elapsed().as_secs();
+                    let up = obs_up.load(Ordering::Relaxed);
+                    let down = obs_down.load(Ordering::Relaxed);
+                    if idle >= 10 && idle >= last_logged_idle + 10 && (up > 1024 || down > 1024) {
+                        last_logged_idle = idle;
+                        linfo!(
+                            "[{}] {} STALL_OBS idle={}s ^{} v{} (log-only)",
+                            obs_label, obs_dc, idle, human_bytes(up), human_bytes(down)
+                        );
+                    } else if idle < 5 {
+                        last_logged_idle = 0;
+                    }
+                }
+            }
+        }
+    });
+
     let _ = up_task.await;
     let _ = down_task.await;
     cancel.notify_waiters();
     ping_task.abort();
+    obs_task.abort();
 
     let close_reason = {
         let up_r = close_reason_up.lock().await.clone();
