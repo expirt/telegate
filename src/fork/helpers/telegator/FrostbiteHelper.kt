@@ -121,48 +121,22 @@ object FrostbiteHelper {
         return false
     }
 
-    private fun dumpTree(view: View?, depth: Int = 0, out: StringBuilder = StringBuilder()): String {
-        if (view == null || depth > 4) return out.toString()
-        if (out.isNotEmpty()) out.append(" > ")
-        out.append(view.javaClass.simpleName.ifEmpty { view.javaClass.name }).append('[').append(depth).append(']')
-        if (view is android.view.ViewGroup && view.childCount > 0) {
-            out.append('(').append(view.childCount).append(')')
-            val limit = minOf(view.childCount, 4)
-            for (i in 0 until limit) {
-                dumpTree(view.getChildAt(i), depth + 1, out)
-            }
-        }
-        return out.toString()
-    }
-
-    private fun shortCaller(): String {
-        return Throwable().stackTrace
-            .drop(2)
-            .filterNot { it.className.contains("FrostbiteHelper") }
-            .take(5)
-            .joinToString(" <- ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
-    }
+    private fun isReactionPressCaller(): Boolean =
+        Throwable().stackTrace.any { it.methodName == "didPressReaction" }
 
     @JvmStatic
     fun applyToPopup(window: PopupWindow?, content: View?) {
         if (!isEnabled() || window == null) return
         val target = content ?: window.contentView ?: return
-        val excluded = isChatMessageScrimPopup(target)
-        val hasSubItem = containsMenuSubItem(target)
-        val isAbLayout = target.javaClass.name.contains("ActionBarPopupWindowLayout")
-        val skipNoSubItem = isAbLayout && !hasSubItem
-        android.util.Log.i(
-            "FrostbiteTrace",
-            "applyToPopup target=${target.javaClass.name} root=${target.rootView?.javaClass?.name} " +
-                "excluded=$excluded isAbLayout=$isAbLayout hasSubItem=$hasSubItem skip=$skipNoSubItem " +
-                "tree=[${dumpTree(target)}] caller=[${shortCaller()}]"
-        )
         // Chat message scrim popups and reaction previews/tooltips already isolate the focused item unblurred.
         // Adding window-level FLAG_BLUR_BEHIND would blur the crisp tapped message or big reaction emoji too.
-        if (excluded) return
+        if (isChatMessageScrimPopup(target)) return
+        // Anonymous reaction popup (e.g. ChatActivity$137 from didPressReaction) draws directly behind/around
+        // the big reaction animation; skipping window blur keeps the reaction emoji crisp and glowing.
+        if (isReactionPressCaller()) return
         // Sender-details / compact info popups have no ActionBarMenuSubItem rows; skip window blur
         // so animated reaction emojis drawn behind them stay sharp and glowing.
-        if (skipNoSubItem) return
+        if (target.javaClass.name.contains("ActionBarPopupWindowLayout") && !containsMenuSubItem(target)) return
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 target.post {
@@ -188,10 +162,6 @@ object FrostbiteHelper {
     @JvmStatic
     fun applyToWindow(window: Window?) {
         if (!isEnabled() || window == null) return
-        android.util.Log.i(
-            "FrostbiteTrace",
-            "applyToWindow decor=${window.decorView.javaClass.name} caller=[${shortCaller()}]"
-        )
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val radius = blurRadiusPx()
