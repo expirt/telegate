@@ -65,12 +65,32 @@ object ChatDropFilesHelper {
         val targets = LinkedHashSet<View>()
         targets.add(enterView)
         runCatching { enterView.messageEditTextContainer }.getOrNull()?.let { targets.add(it) }
-        runCatching { enterView.messageEditText }.getOrNull()?.let { targets.add(it) }
-        runCatching { enterView.editField }.getOrNull()?.let { targets.add(it) }
+        val editTexts = LinkedHashSet<View>()
+        runCatching { enterView.messageEditText }.getOrNull()?.let {
+            targets.add(it)
+            editTexts.add(it)
+        }
+        runCatching { enterView.editField }.getOrNull()?.let {
+            targets.add(it)
+            editTexts.add(it)
+        }
         val list = targets.toList()
         for (t in list) {
             t.setOnDragListener { v, event ->
                 handleDrag(chat, decor, v, event, forceOverInput = true)
+            }
+        }
+        for (et in editTexts) {
+            ViewCompat.setOnReceiveContentListener(et, arrayOf("*/*")) { _, payload ->
+                val clip = payload.clip
+                val uris = if (clip != null) extractUris(clip) else emptyList()
+                if (uris.isNotEmpty()) {
+                    Log.i(TAG, "onReceiveContent intercepted uris=${uris.size} dialog=${chat.dialogId}")
+                    sendDroppedUris(chat, uris)
+                    null
+                } else {
+                    payload
+                }
             }
         }
         childTargets[decor] = list
@@ -82,7 +102,10 @@ object ChatDropFilesHelper {
         val decor = fragment.parentActivity?.window?.decorView ?: return
         cancelPendingHide(decor)
         hideOverlay(decor)
-        childTargets.remove(decor)?.forEach { it.setOnDragListener(null) }
+        childTargets.remove(decor)?.forEach {
+            it.setOnDragListener(null)
+            runCatching { ViewCompat.setOnReceiveContentListener(it, null, null) }
+        }
         if (attached.remove(decor) != null) {
             decor.setOnDragListener(null)
         }
@@ -135,19 +158,25 @@ object ChatDropFilesHelper {
 
     private fun inputBarBounds(chat: ChatActivity, decor: View): Rect {
         val enterView = runCatching { chat.chatActivityEnterView }.getOrNull()
-        if (enterView != null && enterView.isShown && enterView.height > 0 && enterView.width > 0) {
+        // Target ONLY the inner Message input pill (excluding emoji/mic side buttons).
+        val target = enterView?.let {
+            runCatching { it.messageEditTextContainer }.getOrNull()?.takeIf { v -> v.isShown && v.width > 0 && v.height > 0 }
+                ?: runCatching { it.messageEditText }.getOrNull()?.takeIf { v -> v.isShown && v.width > 0 && v.height > 0 }
+                ?: it.takeIf { v -> v.isShown && v.width > 0 && v.height > 0 }
+        }
+        if (target != null) {
             val dLoc = IntArray(2)
-            val eLoc = IntArray(2)
+            val tLoc = IntArray(2)
             decor.getLocationOnScreen(dLoc)
-            enterView.getLocationOnScreen(eLoc)
-            val left = eLoc[0] - dLoc[0]
-            val top = eLoc[1] - dLoc[1]
-            return Rect(left, top, left + enterView.width, top + enterView.height)
+            target.getLocationOnScreen(tLoc)
+            val left = tLoc[0] - dLoc[0]
+            val top = tLoc[1] - dLoc[1]
+            return Rect(left, top, left + target.width, top + target.height)
         }
         val bottomMargin = bottomInsetPx(decor)
         val barBottom = decor.height - bottomMargin
         val barTop = barBottom - dp(56f)
-        return Rect(dp(8f), barTop, decor.width - dp(8f), barBottom)
+        return Rect(dp(56f), barTop, decor.width - dp(56f), barBottom)
     }
 
     private fun isOverInputBar(chat: ChatActivity, decor: View, source: View, event: DragEvent, forceOverInput: Boolean): Boolean {
@@ -168,13 +197,7 @@ object ChatDropFilesHelper {
 
     private fun isFileDrag(event: DragEvent): Boolean {
         val desc = event.clipDescription ?: return false
-        if (desc.mimeTypeCount == 0) return false
-        // Accept any non-plain-text drag (files, images, videos, archives, octet-stream, etc.)
-        for (i in 0 until desc.mimeTypeCount) {
-            val mt = desc.getMimeType(i) ?: continue
-            if (mt != "text/plain" && mt != "text/html") return true
-        }
-        return false
+        return desc.mimeTypeCount > 0
     }
 
     private fun handleDrag(chat: ChatActivity, decor: View, source: View, event: DragEvent, forceOverInput: Boolean): Boolean {
