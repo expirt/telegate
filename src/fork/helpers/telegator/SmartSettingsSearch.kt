@@ -75,16 +75,10 @@ object SmartSettingsSearch {
             listOf("vault", "backup channel", "private channel", "large backup", "2gb backup", "saved messages", "where backup"),
         ),
         Entry(
-            "db-takeout",
-            "Takeout",
-            "Export your full Telegator archive, contact custom emojis, and Keep-for-me records as a portable .zip file.",
-            listOf("takeout", "export database", "zip backup", "save archive file", "download backup"),
-        ),
-        Entry(
             "restore-from-file",
             "Restore from file",
-            "Import a Telegator Takeout .zip (including converted AyuGram archives) or a settings JSON backup.",
-            listOf("restore from file", "import database", "ayugram", "ayu", "load zip", "restore takeout"),
+            "Import a deleted/edited message archive from a local .db or .json file with deduplication and inline chat restoration.",
+            listOf("restore from file", "import database", "ayugram", "ayu", "sqlite", "db", "json"),
         ),
         Entry(
             "backup-export",

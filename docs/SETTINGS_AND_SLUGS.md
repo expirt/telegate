@@ -53,13 +53,13 @@ This document tracks every setting preference store included in or excluded from
 | `ios-message-menu-anim-ms` | Altergator effect menu animation slider (80–600ms) | `inugram.xml`: `ios_message_menu_anim_ms` |
 | `no-doh-proxy-lookup` | No DNS-over-HTTPS proxy lookup (leaves local TG-WS untouched) | `inugram.xml`: `no_doh_proxy_lookup` |
 | `strip-media-metadata` | Losslessly strip metadata from outgoing JPEG/PNG files | `inugram.xml`: `strip_media_metadata` |
-| `archive-export` | Export archive DB (deleted & edited) to Download JSON | `ArchivePortableBackup.kt` |
-| `archive-import` | Import archive DB (Telegator / AyuGram / NigramX) with dedupe | `ArchivePortableBackup.kt` |
+| `archive-export` | Export archive DB (deleted & edited) to Download as `.db` or `.json` | `ArchivePortableBackup.kt` |
+| `restore-from-file` | Import archive DB (`.db` or `.json`) with dedupe & inline chat BLOBs | `ArchivePortableBackup.kt` |
 | `paranoia-panic-code` | Panic code (4–16 digits, enters camouflage mode) | `telegator_panic_code.xml`: `panic_code` |
 | `paranoia-safe-code` | Safe code (4–16 digits, exits camouflage mode) | `telegator_panic_code.xml`: `safe_code` |
 | `drop-bar-style` | Drop-to-chat bar style (Rich Flavor / Material Design) | `inugram.xml`: `drop_bar_style` |
 | `backup-settings-open` | Backup & reset page (restored upstream entinyGram) | `BackupSettingsActivity.kt` |
-| `database-backup-open` | Database Backup (DB sync, vault, takeout, Archive DB export/import with file picker) | `DatabaseBackupSettingsActivity.kt` |
+| `database-backup-open` | Database Backup (DB sync, vault, automatic backups, Export `.db`/`.json`, unified Restore from file) | `DatabaseBackupSettingsActivity.kt` |
 | `db-auto-backup` | Automatic background DB backups | `telegator_db_sync.xml`: `auto_backup_interval_ms` |
 | `db-backup-vault` | Backup vault channel | `telegator_db_sync.xml`: `vault_dialog_id`, `vault_title` *(excluded from portable backup)* |
 | `material3-open` | Material 3 settings | `Material3SettingsActivity.kt` |

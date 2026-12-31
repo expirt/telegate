@@ -235,13 +235,6 @@ class DatabaseBackupSettingsActivity : SettingsPageActivity(), NotificationCente
         )
         items.add(
             UItem.asButton(
-                BUTTON_DB_TAKEOUT,
-                R.drawable.msg_shareout,
-                LocaleController.getString(R.string.TelegatorDbTakeout),
-            )
-        )
-        items.add(
-            UItem.asButton(
                 BUTTON_RESTORE_FILE,
                 R.drawable.msg_download,
                 LocaleController.getString(R.string.TelegatorRestoreFromFile),
@@ -274,14 +267,7 @@ class DatabaseBackupSettingsActivity : SettingsPageActivity(), NotificationCente
             UItem.asButton(
                 BUTTON_ARCHIVE_EXPORT,
                 R.drawable.entiny_download_folder,
-                LocaleController.getString(R.string.TelegatorArchiveExport),
-            )
-        )
-        items.add(
-            UItem.asButton(
-                BUTTON_ARCHIVE_IMPORT_PICK,
-                R.drawable.msg_download,
-                "Import archive DB (pick file)",
+                "Export",
             )
         )
         items.add(UItem.asShadow(null))
@@ -290,26 +276,7 @@ class DatabaseBackupSettingsActivity : SettingsPageActivity(), NotificationCente
     override fun onClick(item: UItem, view: View, position: Int, x: Float, y: Float) {
         when (item.id) {
             BUTTON_EXPORT -> BackupFiles.export(this)
-            BUTTON_RESTORE_FILE -> TelegatorDbSyncHelper.pickRestoreFile(this)
-            BUTTON_ARCHIVE_EXPORT -> {
-                val ctx = context ?: return
-                val account = currentAccount
-                org.telegram.messenger.Utilities.globalQueue.postRunnable {
-                    val res = runCatching { ArchivePortableBackup.exportToJson(ctx, account) }
-                    AndroidUtilities.runOnUIThread {
-                        res.onSuccess { f ->
-                            BulletinFactory.of(this)
-                                .createSimpleBulletin(R.drawable.entiny_download_folder, "Exported to Download/${f.name}")
-                                .show()
-                        }.onFailure { e ->
-                            BulletinFactory.of(this)
-                                .createErrorBulletin("Export failed: ${e.message}")
-                                .show()
-                        }
-                    }
-                }
-            }
-            BUTTON_ARCHIVE_IMPORT_PICK -> {
+            BUTTON_RESTORE_FILE -> {
                 val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "*/*"
@@ -319,6 +286,32 @@ class DatabaseBackupSettingsActivity : SettingsPageActivity(), NotificationCente
                     .onFailure { e ->
                         BulletinFactory.of(this).createErrorBulletin("Cannot open file picker: ${e.message}").show()
                     }
+            }
+            BUTTON_ARCHIVE_EXPORT -> {
+                val ctx = context ?: return
+                val account = currentAccount
+                AlertDialog.Builder(ctx, getResourceProvider())
+                    .setTitle("Export")
+                    .setItems(arrayOf(".db", ".json")) { _, which ->
+                        org.telegram.messenger.Utilities.globalQueue.postRunnable {
+                            val res = runCatching {
+                                if (which == 0) ArchivePortableBackup.exportToSqlite(ctx, account)
+                                else ArchivePortableBackup.exportToJson(ctx, account)
+                            }
+                            AndroidUtilities.runOnUIThread {
+                                res.onSuccess { f ->
+                                    BulletinFactory.of(this)
+                                        .createSimpleBulletin(R.drawable.entiny_download_folder, "Exported to Download/${f.name}")
+                                        .show()
+                                }.onFailure { e ->
+                                    BulletinFactory.of(this)
+                                        .createErrorBulletin("Export failed: ${e.cause?.message ?: e.message}")
+                                        .show()
+                                }
+                            }
+                        }
+                    }
+                    .show()
             }
             BUTTON_DB_TAKEOUT -> TelegatorDbSyncHelper.exportTakeout(this)
             BUTTON_DB_VAULT -> TelegatorDbSyncHelper.pickVaultChannel(this) { _, title ->
@@ -644,8 +637,9 @@ class DatabaseBackupSettingsActivity : SettingsPageActivity(), NotificationCente
                             .setPositiveButton(LocaleController.getString(R.string.OK), null)
                             .show()
                     }.onFailure { e ->
+                        val detail = e.cause?.message ?: e.message ?: "Unknown error"
                         BulletinFactory.of(this)
-                            .createErrorBulletin("Import failed: ${e.message}")
+                            .createErrorBulletin("Import failed: $detail")
                             .show()
                     }
                 }
@@ -714,10 +708,8 @@ class DatabaseBackupSettingsActivity : SettingsPageActivity(), NotificationCente
                 SearchRegistry.Entry("db-sync-stickers", R.string.TelegatorDbSyncMediaStickers, CHECK_MEDIA_STICKERS),
                 SearchRegistry.Entry("db-sync-start", R.string.TelegatorDbSyncStart, BUTTON_SYNC_DATABASE_START),
                 SearchRegistry.Entry("db-backup-vault", R.string.TelegatorDbBackupVault, BUTTON_DB_VAULT),
-                SearchRegistry.Entry("db-takeout", R.string.TelegatorDbTakeout, BUTTON_DB_TAKEOUT),
                 SearchRegistry.Entry("restore-from-file", R.string.TelegatorRestoreFromFile, BUTTON_RESTORE_FILE),
                 SearchRegistry.Entry("archive-export", R.string.TelegatorArchiveExport, BUTTON_ARCHIVE_EXPORT),
-                SearchRegistry.Entry("archive-import", R.string.TelegatorArchiveImport, BUTTON_ARCHIVE_IMPORT_PICK),
                 SearchRegistry.Entry("db-auto-backup", R.string.TelegatorSyncDatabase, ROW_AUTO_BACKUP_HEADER),
                 SearchRegistry.Entry("db-auto-backup-off", R.string.TelegatorSyncDatabase, AUTO_BACKUP_OPTION_IDS[0]),
                 SearchRegistry.Entry("db-auto-backup-hourly", R.string.TelegatorSyncDatabase, AUTO_BACKUP_OPTION_IDS[1]),

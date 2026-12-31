@@ -8,6 +8,7 @@ import desu.inugram.helpers.useCursor
 import org.json.JSONArray
 import org.json.JSONObject
 import org.telegram.messenger.FileLog
+import org.telegram.tgnet.NativeByteBuffer
 import org.telegram.tgnet.SerializedData
 import org.telegram.tgnet.TLRPC
 import java.io.File
@@ -18,17 +19,22 @@ import java.util.Locale
 /**
  * Portable Export & Import + Translator for Telegator's deleted/edited archive database.
  *
- * Supports importing:
- *  - Telegator portable archive JSON ("format": "telegator-archive")
- *  - AyuGram / NigramX JSON exports (deletedMessages / editedMessages / array)
- *  - AyuGram / NigramX SQLite .db files (auto-detects table & column names)
+ * Exports:
+ *  - .json (portable JSON archive)
+ *  - .db (SQLite database using AyuGram/NigramX-compatible DeletedMessage / EditedMessage tables)
+ *
+ * Imports (via local file picker or File):
+ *  - Telegator .json / AyuGram / NigramX .json
+ *  - Telegator .db / AyuGram / NigramX .db
  *
  * Properly preserves per-account owner user_id separately from sender from_id,
- * and strictly deduplicates (never duplicates or overwrites already-saved messages).
+ * serializes TLRPC.TL_message BLOBs via NativeByteBuffer so imported deleted messages
+ * render inline inside normal chats, and strictly deduplicates.
  */
 object ArchivePortableBackup {
     data class ImportResult(
         val deletedAdded: Int,
+        val deletedUpdated: Int,
         val deletedSkipped: Int,
         val editsAdded: Int,
         val editsSkipped: Int,
@@ -36,8 +42,8 @@ object ArchivePortableBackup {
     ) {
         fun summary(): String =
             "Format: $formatDetected\n" +
-                "Deleted: +$deletedAdded added, $deletedSkipped skipped (duplicates)\n" +
-                "Edits: +$editsAdded added, $editsSkipped skipped (duplicates)"
+                "Deleted: +$deletedAdded added, $deletedUpdated upgraded, $deletedSkipped skipped\n" +
+                "Edits: +$editsAdded added, $editsSkipped skipped"
     }
 
     private fun exportDir(context: Context): File {
@@ -49,43 +55,76 @@ object ArchivePortableBackup {
         }
     }
 
-    fun exportToJson(context: Context, account: Int): File {
-        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-        val outFile = File(exportDir(context), "telegator-archive-$stamp.json")
-        val deletedArr = JSONArray()
-        val editsArr = JSONArray()
-
+    private fun collectRows(account: Int): Pair<List<DeletedRow>, List<EditRow>> {
+        val del = ArrayList<DeletedRow>()
+        val ed = ArrayList<EditRow>()
         ArchiveDatabase.read(account) { archive ->
             archive.db.queryFinalized(
                 "SELECT user_id, dialog_id, msg_id, from_id, date, deleted_at, text FROM entiny_deleted WHERE ${archive.own} ORDER BY dialog_id, msg_id"
             ).useCursor { c ->
                 while (c.next()) {
-                    deletedArr.put(JSONObject().apply {
-                        put("user_id", c.longValue(0))
-                        put("dialog_id", c.longValue(1))
-                        put("msg_id", c.intValue(2))
-                        put("from_id", if (c.isNull(3)) 0L else c.longValue(3))
-                        put("date", if (c.isNull(4)) 0L else c.longValue(4))
-                        put("deleted_at", if (c.isNull(5)) 0L else c.longValue(5))
-                        put("text", if (c.isNull(6)) "" else c.stringValue(6))
-                    })
+                    del.add(
+                        DeletedRow(
+                            ownerUserId = c.longValue(0),
+                            dialogId = c.longValue(1),
+                            msgId = c.intValue(2),
+                            fromId = if (c.isNull(3)) 0L else c.longValue(3),
+                            date = if (c.isNull(4)) 0L else c.longValue(4),
+                            deletedAt = if (c.isNull(5)) 0L else c.longValue(5),
+                            text = if (c.isNull(6)) "" else c.stringValue(6)
+                        )
+                    )
                 }
             }
             archive.db.queryFinalized(
                 "SELECT user_id, dialog_id, msg_id, from_id, date, archived_at, text FROM entiny_edits WHERE ${archive.own} ORDER BY id"
             ).useCursor { c ->
                 while (c.next()) {
-                    editsArr.put(JSONObject().apply {
-                        put("user_id", c.longValue(0))
-                        put("dialog_id", c.longValue(1))
-                        put("msg_id", c.intValue(2))
-                        put("from_id", if (c.isNull(3)) 0L else c.longValue(3))
-                        put("date", if (c.isNull(4)) 0L else c.longValue(4))
-                        put("archived_at", if (c.isNull(5)) 0L else c.longValue(5))
-                        put("text", if (c.isNull(6)) "" else c.stringValue(6))
-                    })
+                    ed.add(
+                        EditRow(
+                            ownerUserId = c.longValue(0),
+                            dialogId = c.longValue(1),
+                            msgId = c.intValue(2),
+                            fromId = if (c.isNull(3)) 0L else c.longValue(3),
+                            date = if (c.isNull(4)) 0L else c.longValue(4),
+                            archivedAt = if (c.isNull(5)) 0L else c.longValue(5),
+                            text = if (c.isNull(6)) "" else c.stringValue(6)
+                        )
+                    )
                 }
             }
+        }
+        return del to ed
+    }
+
+    fun exportToJson(context: Context, account: Int): File {
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+        val outFile = File(exportDir(context), "archive-$stamp.json")
+        val (del, ed) = collectRows(account)
+
+        val deletedArr = JSONArray()
+        for (r in del) {
+            deletedArr.put(JSONObject().apply {
+                put("user_id", r.ownerUserId)
+                put("dialog_id", r.dialogId)
+                put("msg_id", r.msgId)
+                put("from_id", r.fromId)
+                put("date", r.date)
+                put("deleted_at", r.deletedAt)
+                put("text", r.text)
+            })
+        }
+        val editsArr = JSONArray()
+        for (r in ed) {
+            editsArr.put(JSONObject().apply {
+                put("user_id", r.ownerUserId)
+                put("dialog_id", r.dialogId)
+                put("msg_id", r.msgId)
+                put("from_id", r.fromId)
+                put("date", r.date)
+                put("archived_at", r.archivedAt)
+                put("text", r.text)
+            })
         }
 
         val root = JSONObject().apply {
@@ -99,8 +138,72 @@ object ArchivePortableBackup {
         return outFile
     }
 
+    fun exportToSqlite(context: Context, account: Int): File {
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+        val outFile = File(exportDir(context), "archive-$stamp.db")
+        if (outFile.exists()) outFile.delete()
+        val (del, ed) = collectRows(account)
+
+        val db = AndroidSQLiteDatabase.openOrCreateDatabase(outFile, null)
+        try {
+            db.execSQL(
+                "CREATE TABLE DeletedMessage(" +
+                    "fakeId INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                    "userId INTEGER, dialogId INTEGER, fromId INTEGER, " +
+                    "messageId INTEGER, date INTEGER, entityCreateDate INTEGER, text TEXT)"
+            )
+            db.execSQL(
+                "CREATE TABLE EditedMessage(" +
+                    "fakeId INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                    "userId INTEGER, dialogId INTEGER, fromId INTEGER, " +
+                    "messageId INTEGER, date INTEGER, editDate INTEGER, entityCreateDate INTEGER, text TEXT)"
+            )
+            db.beginTransaction()
+            try {
+                val delStmt = db.compileStatement(
+                    "INSERT INTO DeletedMessage(userId, dialogId, fromId, messageId, date, entityCreateDate, text) VALUES(?, ?, ?, ?, ?, ?, ?)"
+                )
+                for (r in del) {
+                    delStmt.clearBindings()
+                    delStmt.bindLong(1, r.ownerUserId)
+                    delStmt.bindLong(2, r.dialogId)
+                    delStmt.bindLong(3, r.fromId)
+                    delStmt.bindLong(4, r.msgId.toLong())
+                    delStmt.bindLong(5, r.date)
+                    delStmt.bindLong(6, r.deletedAt)
+                    delStmt.bindString(7, r.text)
+                    delStmt.executeInsert()
+                }
+                delStmt.close()
+
+                val edStmt = db.compileStatement(
+                    "INSERT INTO EditedMessage(userId, dialogId, fromId, messageId, date, editDate, entityCreateDate, text) VALUES(?, ?, ?, ?, ?, ?, ?, ?)"
+                )
+                for (r in ed) {
+                    edStmt.clearBindings()
+                    edStmt.bindLong(1, r.ownerUserId)
+                    edStmt.bindLong(2, r.dialogId)
+                    edStmt.bindLong(3, r.fromId)
+                    edStmt.bindLong(4, r.msgId.toLong())
+                    edStmt.bindLong(5, r.date)
+                    edStmt.bindLong(6, r.date)
+                    edStmt.bindLong(7, r.archivedAt)
+                    edStmt.bindString(8, r.text)
+                    edStmt.executeInsert()
+                }
+                edStmt.close()
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+        } finally {
+            runCatching { db.close() }
+        }
+        return outFile
+    }
+
     fun importFromUri(context: Context, account: Int, uri: Uri): ImportResult {
-        val temp = File(context.cacheDir, "telegator-import-${System.currentTimeMillis()}.tmp")
+        val temp = File(context.cacheDir, "archive-import-${System.currentTimeMillis()}.tmp")
         return try {
             val ins = context.contentResolver.openInputStream(uri)
                 ?: throw IllegalStateException("Cannot open selected file")
@@ -154,15 +257,11 @@ object ArchivePortableBackup {
         val formatLabel: String
 
         if (trimmed.startsWith("[")) {
-            formatLabel = "AyuGram/JSON array"
+            formatLabel = ".json array"
             parseDeletedJsonArray(JSONArray(trimmed), deletedRows)
         } else {
             val obj = JSONObject(trimmed)
-            formatLabel = when {
-                obj.optString("format") == "telegator-archive" -> "Telegator JSON"
-                obj.has("deletedMessages") || obj.has("editedMessages") -> "AyuGram/NigramX JSON"
-                else -> "Generic JSON"
-            }
+            formatLabel = ".json"
             obj.optJSONArray("deleted")?.let { parseDeletedJsonArray(it, deletedRows) }
             obj.optJSONArray("deletedMessages")?.let { parseDeletedJsonArray(it, deletedRows) }
             obj.optJSONArray("deleted_messages")?.let { parseDeletedJsonArray(it, deletedRows) }
@@ -181,7 +280,6 @@ object ArchivePortableBackup {
             val msgId = o.firstInt("msg_id", "messageId", "message_id", "id")
             if (dialogId == 0L || msgId == 0) continue
             val ownerUserId = o.firstLong("user_id", "userId")
-            // Keep sender fromId strictly separate from account owner userId
             val fromId = o.firstLong("from_id", "fromId", "senderId", "sender_id")
             val date = o.firstLong("date", "createdAt", "timestamp")
             val deletedAt = o.firstLong("deleted_at", "deletedAt", "deleteDate", "entityCreateDate", "date")
@@ -222,12 +320,7 @@ object ArchivePortableBackup {
             if (editTable != null) {
                 readEditSqlite(db, editTable, editRows)
             }
-            val label = when {
-                "entiny_deleted" in tables -> "Telegator SQLite"
-                "DeletedMessage" in tables || "EditedMessage" in tables -> "AyuGram/NigramX SQLite"
-                else -> "SQLite ($delTable)"
-            }
-            return insertDeduplicated(account, deletedRows, editRows, label)
+            return insertDeduplicated(account, deletedRows, editRows, ".db")
         } finally {
             runCatching { db.close() }
         }
@@ -304,6 +397,7 @@ object ArchivePortableBackup {
         formatLabel: String
     ): ImportResult {
         var delAdded = 0
+        var delUpdated = 0
         var delSkipped = 0
         var editAdded = 0
         var editSkipped = 0
@@ -320,27 +414,19 @@ object ArchivePortableBackup {
                     uid, row.dialogId, row.msgId
                 ) != null
                 if (exists) {
-                    // Backfill missing serialized TLRPC.Message BLOB so previously imported rows
-                    // also render inline inside the normal chat as deleted bubbles.
                     val hasBlob = db.executeInt(
                         "SELECT 1 FROM entiny_deleted WHERE user_id = ? AND dialog_id = ? AND msg_id = ? AND message IS NOT NULL LIMIT 1",
                         uid, row.dialogId, row.msgId
                     ) != null
                     if (!hasBlob && blob != null) {
-                        db.finish(
-                            "UPDATE entiny_deleted SET message = ? WHERE user_id = ? AND dialog_id = ? AND msg_id = ? AND message IS NULL",
-                            blob, uid, row.dialogId, row.msgId
-                        )
-                        delAdded++
+                        db.updateDeletedBlob(uid, row.dialogId, row.msgId, blob)
+                        delUpdated++
                     } else {
                         delSkipped++
                     }
                     continue
                 }
-                db.finish(
-                    "INSERT OR IGNORE INTO entiny_deleted(user_id, dialog_id, msg_id, from_id, date, deleted_at, text, message) VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
-                    uid, row.dialogId, row.msgId, row.fromId, row.date, row.deletedAt, row.text, blob
-                )
+                db.insertDeleted(uid, row.dialogId, row.msgId, row.fromId, row.date, row.deletedAt, row.text, blob)
                 delAdded++
             }
 
@@ -354,15 +440,12 @@ object ArchivePortableBackup {
                     editSkipped++
                     continue
                 }
-                db.finish(
-                    "INSERT INTO entiny_edits(user_id, dialog_id, msg_id, from_id, date, archived_at, text) VALUES(?, ?, ?, ?, ?, ?, ?)",
-                    uid, row.dialogId, row.msgId, row.fromId, row.date, row.archivedAt, row.text
-                )
+                db.insertEdit(uid, row.dialogId, row.msgId, row.fromId, row.date, row.archivedAt, row.text)
                 editAdded++
             }
         }
 
-        return ImportResult(delAdded, delSkipped, editAdded, editSkipped, formatLabel)
+        return ImportResult(delAdded, delUpdated, delSkipped, editAdded, editSkipped, formatLabel)
     }
 
     private fun toPeer(id: Long): TLRPC.Peer = when {
@@ -385,7 +468,7 @@ object ArchivePortableBackup {
                 id = msgId
                 peer_id = toPeer(dialogId)
                 from_id = toPeer(sender)
-                flags = flags or 256 // has from_id
+                flags = flags or 256
                 this.date = (if (date > 0L) date else (System.currentTimeMillis() / 1000L)).toInt()
                 message = text
                 out = ownerUid != 0L && sender == ownerUid
@@ -402,13 +485,94 @@ object ArchivePortableBackup {
         }
     }
 
-    private fun org.telegram.SQLite.SQLiteDatabase.finish(sql: String, vararg args: Any?) {
-        val statement = executeFast(sql)
+    private fun org.telegram.SQLite.SQLiteDatabase.insertDeleted(
+        uid: Long,
+        dialogId: Long,
+        msgId: Int,
+        fromId: Long,
+        date: Long,
+        deletedAt: Long,
+        text: String,
+        blob: ByteArray?
+    ) {
+        val st = executeFast(
+            "INSERT OR IGNORE INTO entiny_deleted(user_id, dialog_id, msg_id, from_id, date, deleted_at, text, message) VALUES(?, ?, ?, ?, ?, ?, ?, ?)"
+        )
+        var nbb: NativeByteBuffer? = null
         try {
-            statement.query(args)
-            check(statement.step() == 1) { "Database is busy" }
+            st.requery()
+            st.bindLong(1, uid)
+            st.bindLong(2, dialogId)
+            st.bindInteger(3, msgId)
+            st.bindLong(4, fromId)
+            st.bindLong(5, date)
+            st.bindLong(6, deletedAt)
+            st.bindString(7, text)
+            if (blob != null) {
+                nbb = NativeByteBuffer(blob.size)
+                nbb.writeBytes(blob)
+                nbb.rewind()
+                st.bindByteBuffer(8, nbb)
+            } else {
+                st.bindNull(8)
+            }
+            check(st.step() == 1) { "Database is busy" }
         } finally {
-            statement.dispose()
+            st.dispose()
+            nbb?.reuse()
+        }
+    }
+
+    private fun org.telegram.SQLite.SQLiteDatabase.updateDeletedBlob(
+        uid: Long,
+        dialogId: Long,
+        msgId: Int,
+        blob: ByteArray
+    ) {
+        val st = executeFast(
+            "UPDATE entiny_deleted SET message = ? WHERE user_id = ? AND dialog_id = ? AND msg_id = ? AND message IS NULL"
+        )
+        var nbb: NativeByteBuffer? = null
+        try {
+            st.requery()
+            nbb = NativeByteBuffer(blob.size)
+            nbb.writeBytes(blob)
+            nbb.rewind()
+            st.bindByteBuffer(1, nbb)
+            st.bindLong(2, uid)
+            st.bindLong(3, dialogId)
+            st.bindInteger(4, msgId)
+            check(st.step() == 1) { "Database is busy" }
+        } finally {
+            st.dispose()
+            nbb?.reuse()
+        }
+    }
+
+    private fun org.telegram.SQLite.SQLiteDatabase.insertEdit(
+        uid: Long,
+        dialogId: Long,
+        msgId: Int,
+        fromId: Long,
+        date: Long,
+        archivedAt: Long,
+        text: String
+    ) {
+        val st = executeFast(
+            "INSERT INTO entiny_edits(user_id, dialog_id, msg_id, from_id, date, archived_at, text) VALUES(?, ?, ?, ?, ?, ?, ?)"
+        )
+        try {
+            st.requery()
+            st.bindLong(1, uid)
+            st.bindLong(2, dialogId)
+            st.bindInteger(3, msgId)
+            st.bindLong(4, fromId)
+            st.bindLong(5, date)
+            st.bindLong(6, archivedAt)
+            st.bindString(7, text)
+            check(st.step() == 1) { "Database is busy" }
+        } finally {
+            st.dispose()
         }
     }
 
@@ -440,20 +604,5 @@ object ArchivePortableBackup {
             }
         }
         return ""
-    }
-
-    fun findLatestBackupFile(context: Context): File? {
-        return try {
-            exportDir(context).listFiles()
-                ?.filter { it.isFile && (it.name.endsWith(".json") || it.name.endsWith(".db")) }
-                ?.filter {
-                    val n = it.name.lowercase(Locale.US)
-                    n.contains("archive") || n.contains("deleted") || n.contains("ayu") || n.contains("nigram")
-                }
-                ?.maxByOrNull { it.lastModified() }
-        } catch (t: Throwable) {
-            FileLog.w("ArchivePortableBackup: scan failed: ${t.message}")
-            null
-        }
     }
 }
