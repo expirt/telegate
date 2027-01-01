@@ -260,11 +260,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p "worktree/TMessagesProj/jni/${{ matrix.abi }}" "worktree/TMessagesProj/assets"
+          mkdir -p "worktree/TMessagesProj/jni/${{ matrix.abi }}" \
+            "worktree/TMessagesProj/src/main/assets" \
+            "worktree/TMessagesProj_App/src/main/assets" \
+            "worktree/TMessagesProj/assets"
           BASE_URL="https://github.com/expirt/telegate/releases/download/wgplus-native-v1"
           curl -fL -o "worktree/TMessagesProj/jni/${{ matrix.abi }}/libgojni.so" "$BASE_URL/libgojni-${{ matrix.abi }}.so"
-          curl -fL -o "worktree/TMessagesProj/assets/wgbridge_only.dex" "$BASE_URL/wgbridge_only.dex"
-          ls -lh "worktree/TMessagesProj/jni/${{ matrix.abi }}/libgojni.so" "worktree/TMessagesProj/assets/wgbridge_only.dex"
+          curl -fL -o "worktree/TMessagesProj/src/main/assets/wgbridge_only.dex" "$BASE_URL/wgbridge_only.dex"
+          cp "worktree/TMessagesProj/src/main/assets/wgbridge_only.dex" "worktree/TMessagesProj_App/src/main/assets/wgbridge_only.dex"
+          cp "worktree/TMessagesProj/src/main/assets/wgbridge_only.dex" "worktree/TMessagesProj/assets/wgbridge_only.dex"
+          ls -lh "worktree/TMessagesProj/jni/${{ matrix.abi }}/libgojni.so" "worktree/TMessagesProj/src/main/assets/wgbridge_only.dex"
 
       - name: Cache inuRustBundle (${{ matrix.abi }})
         id: inu_rust_cache
