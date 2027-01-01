@@ -2,18 +2,23 @@ package desu.inugram.helpers.chat
 
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.drawable.Drawable
 import android.text.TextPaint
+import android.view.TouchDelegate
 import android.view.View
 import desu.inugram.InuConfig
 import me.vkryl.android.animator.FactorAnimator
 import org.telegram.messenger.AndroidUtilities
+import org.telegram.messenger.AndroidUtilities.dp
 import org.telegram.messenger.AndroidUtilities.dpf2
 import org.telegram.messenger.MessagesStorage
 import org.telegram.ui.ActionBar.ActionBar
 import org.telegram.ui.ActionBar.BackDrawable
 import org.telegram.ui.ActionBar.Theme
 import org.telegram.ui.Components.CubicBezierInterpolator
+import java.lang.ref.WeakReference
 
 object UnreadBackBadgeHelper {
 
@@ -21,6 +26,7 @@ object UnreadBackBadgeHelper {
     fun refresh(actionBar: ActionBar?, account: Int) {
         if (actionBar == null) return
         if (!InuConfig.UNREAD_BADGE_ON_BACK_BUTTON.value) {
+            actionBar.inu_backBadge?.cleanup()
             actionBar.inu_backBadge = null
             return
         }
@@ -30,6 +36,7 @@ object UnreadBackBadgeHelper {
     @JvmStatic
     fun preview(actionBar: ActionBar, sample: Int) {
         if (!InuConfig.UNREAD_BADGE_ON_BACK_BUTTON.value) {
+            actionBar.inu_backBadge?.cleanup()
             actionBar.inu_backBadge = null
             return
         }
@@ -46,12 +53,22 @@ class BackButtonBadge(private val bar: ActionBar) : FactorAnimator.Target {
     private var digits = 1
     private var count = 0
     private var wanted = false
+    private var lastPressed = false
+
+    private var backRef: WeakReference<View>? = null
+    private var savedBackBg: Drawable? = null
+    private var bgSuppressed = false
+    private val lastHitRect = Rect()
+    private val hitRect = Rect()
+    private val pillRect = RectF()
 
     private val presence = FactorAnimator(PRESENCE, this, CubicBezierInterpolator.EASE_OUT_QUINT, 320)
     private val chipWidth = FactorAnimator(WIDTH, this, CubicBezierInterpolator.EASE_OUT_QUINT, 320)
+    private val pressAnim = FactorAnimator(PRESS, this, CubicBezierInterpolator.EASE_OUT_QUINT, 150)
 
     private val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = AndroidUtilities.bold() }
     private val chipPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val chip = RectF()
 
     fun setCount(value: Int, animated: Boolean) {
@@ -69,7 +86,14 @@ class BackButtonBadge(private val bar: ActionBar) : FactorAnimator.Target {
         bar.invalidate()
     }
 
-    fun isMoving(): Boolean = presence.isAnimating() || chipWidth.isAnimating()
+    fun cleanup() {
+        val back = backRef?.get()
+        if (back != null) restoreBackground(back)
+        if (bar.touchDelegate != null) bar.touchDelegate = null
+        lastHitRect.setEmpty()
+    }
+
+    fun isMoving(): Boolean = presence.isAnimating() || chipWidth.isAnimating() || pressAnim.isAnimating()
 
     fun pillExtra(): Int {
         if (!iosShape()) return 0
@@ -80,12 +104,59 @@ class BackButtonBadge(private val bar: ActionBar) : FactorAnimator.Target {
     fun beforeBack(canvas: Canvas) {
         syncWanted(false)
         applyTail()
+        val back = backRef?.get()
+        if (back != null) {
+            val extra = pillExtra()
+            if (iosShape() && extra > 0) {
+                suppressBackground(back)
+                updateTouchDelegate(back, extra)
+                val pressed = back.isPressed
+                if (pressed != lastPressed) {
+                    lastPressed = pressed
+                    pressAnim.animateTo(if (pressed) 1f else 0f)
+                }
+                val pf = pressAnim.getFactor()
+                if (pf > 0.01f) {
+                    val p = dpf2(GLASS_INSET)
+                    pillRect.set(
+                        (back.x + p).coerceAtLeast(0f),
+                        (back.y + p).coerceAtLeast(0f),
+                        back.x + back.width - p + extra,
+                        back.y + back.height - p,
+                    )
+                    if (pillRect.width() > 0f && pillRect.height() > 0f) {
+                        val selectorColor = Theme.getColor(Theme.key_actionBarDefaultSelector, bar.getMenuResourcesProvider())
+                        highlightPaint.color = selectorColor
+                        val baseAlpha = if (highlightPaint.alpha == 0) 40 else highlightPaint.alpha
+                        highlightPaint.alpha = (baseAlpha * pf * back.alpha).toInt().coerceIn(0, 255)
+                        val r = pillRect.height() / 2f
+                        canvas.drawRoundRect(pillRect, r, r, highlightPaint)
+                    }
+                }
+            } else {
+                restoreBackground(back)
+                if (lastPressed) {
+                    lastPressed = false
+                    pressAnim.forceFactor(0f)
+                }
+                if (!lastHitRect.isEmpty) {
+                    bar.touchDelegate = null
+                    lastHitRect.setEmpty()
+                }
+            }
+        }
         canvas.save()
         if (iosShape()) canvas.translate(-dpf2(ARROW_SLIDE) * reveal(), 0f)
     }
 
     fun afterBack(canvas: Canvas, back: View) {
+        if (backRef?.get() !== back) backRef = WeakReference(back)
         canvas.restore()
+        val extra = pillExtra()
+        if (iosShape() && extra > 0) {
+            suppressBackground(back)
+            updateTouchDelegate(back, extra)
+        }
         val fade = reveal()
         if (fade <= 0.01f || label.isEmpty()) return
         val alpha = back.alpha * fade
@@ -107,6 +178,34 @@ class BackButtonBadge(private val bar: ActionBar) : FactorAnimator.Target {
             val top = cy - dpf2(15f)
             chip.set(left, top, left + width, top + height)
             drawChip(canvas, alpha, scale, Theme.key_chats_unreadCounter, Theme.key_chats_unreadCounterText)
+        }
+    }
+
+    private fun suppressBackground(back: View) {
+        if (bgSuppressed) return
+        savedBackBg = back.background
+        back.background = null
+        bgSuppressed = true
+    }
+
+    private fun restoreBackground(back: View) {
+        if (!bgSuppressed) return
+        back.background = savedBackBg
+        savedBackBg = null
+        bgSuppressed = false
+    }
+
+    private fun updateTouchDelegate(back: View, extra: Int) {
+        val p = dp(GLASS_INSET)
+        hitRect.set(
+            (back.left + p).coerceAtLeast(0),
+            (back.top + p).coerceAtLeast(0),
+            back.right - p + extra,
+            back.bottom - p,
+        )
+        if (hitRect != lastHitRect) {
+            lastHitRect.set(hitRect)
+            bar.touchDelegate = TouchDelegate(Rect(hitRect), back)
         }
     }
 
@@ -165,10 +264,12 @@ class BackButtonBadge(private val bar: ActionBar) : FactorAnimator.Target {
     private companion object {
         const val PRESENCE = 0
         const val WIDTH = 1
+        const val PRESS = 2
         const val MAX_SHOWN = 999
         const val CHIP_H = 18f
         const val CHIP_TRIM = 9f
         const val CHIP_GAP = 10f
         const val ARROW_SLIDE = 5f
+        const val GLASS_INSET = 6f
     }
 }
