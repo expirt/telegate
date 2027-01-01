@@ -29,6 +29,7 @@ object ProxyListMenuHelper {
     private const val MENU_MORE = 100
     private const val MENU_TGWS_TOGGLE = 101
     private const val MENU_TGWS_SETTINGS = 102
+    private const val MENU_WGPLUS_TOGGLE = 103
 
     @JvmStatic
     fun attach(fragment: BaseFragment, actionBar: SimpleActionBar?, redraw: Runnable) {
@@ -38,14 +39,30 @@ object ProxyListMenuHelper {
 
         add(item, R.drawable.msg_list, R.string.SortBy) { chooseSort(fragment, redraw) }
         val tgwsToggle = item.addSubItem(MENU_TGWS_TOGGLE, R.drawable.outline_shield_check, formatTgWsMenuLabel())
+        val wgPlusToggle = item.addSubItem(MENU_WGPLUS_TOGGLE, R.drawable.proxy_on_solar, formatWgPlusMenuLabel())
         tgwsToggle.setOnClickListener {
             item.closeSubMenu()
             desu.inugram.proxy.TgWsProxyHelper.toggle(fragment.context ?: return@setOnClickListener) { running, info ->
                 tgwsToggle.setText(formatTgWsMenuLabel())
+                wgPlusToggle.setText(formatWgPlusMenuLabel())
                 val msg = when {
                     running && info != null -> "✓ TG WS Proxy running ($info)"
                     info != null -> "✕ TG WS Proxy error: $info"
                     else -> "✕ TG WS Proxy stopped"
+                }
+                BulletinFactory.of(fragment).createSimpleBulletin(if (running) R.raw.contact_check else R.raw.info, msg).show()
+                redraw.run()
+            }
+        }
+        wgPlusToggle.setOnClickListener {
+            item.closeSubMenu()
+            desu.inugram.proxy.WgPlusProxyHelper.toggle(fragment.context ?: return@setOnClickListener) { running, info ->
+                tgwsToggle.setText(formatTgWsMenuLabel())
+                wgPlusToggle.setText(formatWgPlusMenuLabel())
+                val msg = when {
+                    running && info != null -> "✓ WG+ (WARP) running ($info)"
+                    info != null -> "✕ WG+ error: $info"
+                    else -> "✕ WG+ stopped"
                 }
                 BulletinFactory.of(fragment).createSimpleBulletin(if (running) R.raw.contact_check else R.raw.info, msg).show()
                 redraw.run()
@@ -68,6 +85,7 @@ object ProxyListMenuHelper {
         item.setSubMenuDelegate(object : ActionBarMenuItem.ActionBarSubMenuItemDelegate {
             override fun onShowSubMenu() {
                 tgwsToggle.setText(formatTgWsMenuLabel())
+                wgPlusToggle.setText(formatWgPlusMenuLabel())
                 val any = SharedConfig.proxyList.isNotEmpty()
                 setEnabled(copy, any)
                 setEnabled(share, any)
@@ -83,6 +101,15 @@ object ProxyListMenuHelper {
         val symbol = if (running) "✓" else "✕"
         val color = Theme.getColor(if (running) Theme.key_switchTrackChecked else Theme.key_text_RedRegular)
         val sb = SpannableStringBuilder("TG WS Proxy  $symbol")
+        sb.setSpan(ForegroundColorSpan(color), sb.length - symbol.length, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        return sb
+    }
+
+    private fun formatWgPlusMenuLabel(): CharSequence {
+        val running = desu.inugram.proxy.WgPlusProxyHelper.isRunning()
+        val symbol = if (running) "✓" else "✕"
+        val color = Theme.getColor(if (running) Theme.key_switchTrackChecked else Theme.key_text_RedRegular)
+        val sb = SpannableStringBuilder("WG+ (WARP)  $symbol")
         sb.setSpan(ForegroundColorSpan(color), sb.length - symbol.length, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         return sb
     }

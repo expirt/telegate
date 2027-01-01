@@ -52,6 +52,8 @@ object TgWsProxyHelper {
         val enable = TgWsProxyBridge.getState() != TgWsProxyBridge.State.RUNNING
         Utilities.globalQueue.postRunnable {
             if (enable) {
+                // Mutual exclusion: always stop WG+ before starting TG WS Proxy
+                WgPlusProxyHelper.stopQuietly(appCtx)
                 val cfg = TgWsProxyConfig.load(appCtx)
                 val res = TgWsProxyBridge.ensureStarted(appCtx, cfg, startService = true)
                 AndroidUtilities.runOnUIThread {

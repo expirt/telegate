@@ -256,6 +256,16 @@ jobs:
           fi
           ls -lh "worktree/TMessagesProj/jni/${{ matrix.abi }}/libtgwsproxy.so"
 
+      - name: Fetch WG+ native assets (${{ matrix.abi }})
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "worktree/TMessagesProj/jni/${{ matrix.abi }}" "worktree/TMessagesProj/assets"
+          BASE_URL="https://github.com/expirt/telegate/releases/download/wgplus-native-v1"
+          curl -fL -o "worktree/TMessagesProj/jni/${{ matrix.abi }}/libgojni.so" "$BASE_URL/libgojni-${{ matrix.abi }}.so"
+          curl -fL -o "worktree/TMessagesProj/assets/wgbridge_only.dex" "$BASE_URL/wgbridge_only.dex"
+          ls -lh "worktree/TMessagesProj/jni/${{ matrix.abi }}/libgojni.so" "worktree/TMessagesProj/assets/wgbridge_only.dex"
+
       - name: Cache inuRustBundle (${{ matrix.abi }})
         id: inu_rust_cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9

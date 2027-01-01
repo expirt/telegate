@@ -59,6 +59,7 @@ This document tracks every setting preference store included in or excluded from
 | `paranoia-safe-code` | Safe code (4–16 digits, exits camouflage mode) | `telegator_panic_code.xml`: `safe_code` |
 | `drop-bar-style` | Drop-to-chat bar style (Rich Flavor / Material Design) | `inugram.xml`: `drop_bar_style` |
 | `ui-studio-open` | Live Preview Studio (all Telegator live cards + entinyGram UI pages) | `UiStudioActivity.kt` |
+| `wgplus-proxy` | WG+ (WARP / AmneziaWG 1.5 + DoH + MTU 1280) standalone SOCKS5 toggle in Proxy menu (mutually exclusive with TG WS Proxy) | `WgPlusProxyHelper.kt` |
 | `backup-settings-open` | Backup & reset page (restored upstream entinyGram) | `BackupSettingsActivity.kt` |
 | `database-backup-open` | Database Backup (DB sync, vault, automatic backups, Export `.sqlite`/`.sqlite.gz`/`.json`, unified Restore from file) | `DatabaseBackupSettingsActivity.kt` |
 | `db-auto-backup` | Automatic background DB backups | `telegator_db_sync.xml`: `auto_backup_interval_ms` |
