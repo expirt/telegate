@@ -345,12 +345,18 @@ object WgPlusProxyHelper {
 
     @JvmStatic
     fun applyProxyToTelegram(port: Int, user: String, pass: String) {
-        val settings = ProxySettings.builder()
+        val uri = android.net.Uri.Builder()
+            .scheme("tg")
+            .authority("socks")
+            .appendQueryParameter("server", "127.0.0.1")
+            .appendQueryParameter("port", port.toString())
+            .appendQueryParameter("user", user)
+            .appendQueryParameter("pass", pass)
+            .build()
+        val settings = ProxySettings.fromUri(uri) ?: ProxySettings.builder()
             .setType(ProxySettings.Type.SOCKS5)
             .setAddress("127.0.0.1")
             .setPort(port)
-            .setUsername(user)
-            .setPassword(pass)
             .build()
         ConnectionsManager.setProxySettings(true, settings)
         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.proxySettingsChanged)
