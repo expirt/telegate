@@ -45,10 +45,13 @@ class ColorPaletteStudioActivity : SettingsPageActivity() {
 
     private var previewWrapper: FrameLayout? = null
     private var previewCard: FrameLayout? = null
+    private var lastPreviewTab: Tab? = null
     private var tabBarView: LinearLayout? = null
+    private val tabPills = HashMap<Tab, TextView>()
 
     private val headerCells = HashMap<String, MenuElementsHeaderCell>()
     private val swatchStrips = HashMap<String, View>()
+    private val swatchDotViews = HashMap<String, List<Pair<Int, TextView>>>()
     private val hexInputs = HashMap<String, EditText>()
     private val hexSwatches = HashMap<String, View>()
     private val dimSliders = HashMap<String, SliderCell>()
@@ -104,51 +107,61 @@ class ColorPaletteStudioActivity : SettingsPageActivity() {
     }
 
     private fun getOrCreateTabBar(ctx: Context): View {
-        val bar = tabBarView ?: LinearLayout(ctx).apply {
+        tabBarView?.let { existing ->
+            updateTabPillStyles()
+            return existing
+        }
+        val bar = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(16f), dp(6f), dp(16f), dp(8f))
             isClickable = false
             isFocusable = false
-        }.also { tabBarView = it }
-        bar.removeAllViews()
-        val accent = getThemedColor(Theme.key_featuredStickers_addButton)
-        val chipBg = ColorUtils.setAlphaComponent(accent, 44)
-        val textSub = getThemedColor(Theme.key_windowBackgroundWhiteGrayText)
-
+        }
+        tabBarView = bar
         for (tab in Tab.entries) {
-            val selected = tab == activeTab
             val pill = TextView(ctx).apply {
                 text = tab.label
                 tag = tab
                 setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f)
-                typeface = if (selected) AndroidUtilities.bold() else null
-                setTextColor(if (selected) accent else textSub)
                 gravity = Gravity.CENTER
                 setPadding(dp(16f), dp(8f), dp(16f), dp(8f))
-                background = if (selected) roundedBg(chipBg, 999f) else null
                 isClickable = true
                 isFocusable = false
                 setOnClickListener { switchTab(ctx, tab) }
             }
+            tabPills[tab] = pill
             bar.addView(pill, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 rightMargin = dp(8f)
             })
         }
+        updateTabPillStyles()
         return bar
+    }
+
+    private fun updateTabPillStyles() {
+        val accent = getThemedColor(Theme.key_featuredStickers_addButton)
+        val chipBg = ColorUtils.setAlphaComponent(accent, 44)
+        val textSub = getThemedColor(Theme.key_windowBackgroundWhiteGrayText)
+        for ((tab, pill) in tabPills) {
+            val selected = tab == activeTab
+            pill.typeface = if (selected) AndroidUtilities.bold() else null
+            pill.setTextColor(if (selected) accent else textSub)
+            pill.background = if (selected) roundedBg(chipBg, 999f) else null
+        }
     }
 
     private fun switchTab(ctx: Context, tab: Tab) {
         if (activeTab == tab) return
         activeTab = tab
+        updateTabPillStyles()
         refreshLivePreviewOnly()
-        getOrCreateTabBar(ctx)
         listView?.adapter?.update(true)
     }
 
     private fun getOrCreatePreview(ctx: Context): View {
         previewWrapper?.let {
-            refreshLivePreviewOnly()
+            if (lastPreviewTab != activeTab) refreshLivePreviewOnly()
             return it
         }
         val wrapper = FrameLayout(ctx).apply {
@@ -158,6 +171,7 @@ class ColorPaletteStudioActivity : SettingsPageActivity() {
             minimumHeight = dp(166f)
         }
         populatePreviewCard(ctx, card)
+        lastPreviewTab = activeTab
         wrapper.addView(card, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         previewWrapper = wrapper
         previewCard = card
@@ -176,6 +190,8 @@ class ColorPaletteStudioActivity : SettingsPageActivity() {
         val inBubble = effectiveColor("in_bubble")
         val inputBar = effectiveColor("input_bar")
         val chatTopBar = effectiveColor("chat_top_bar")
+        val inTime = effectiveColor("in_time")
+        val outTime = effectiveColor("out_time")
         val accent = effectiveColor("accent")
         val unread = effectiveColor("unread_badge")
         val link = effectiveColor("links")
@@ -254,7 +270,7 @@ class ColorPaletteStudioActivity : SettingsPageActivity() {
                 val inRow = LinearLayout(ctx).apply {
                     orientation = LinearLayout.VERTICAL
                     background = roundedBg(inBubble, 16f)
-                    setPadding(dp(12f), dp(8f), dp(12f), dp(7f))
+                    setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
                 }
                 inRow.addView(TextView(ctx).apply {
                     text = "Check @Stickers — it's too big."
@@ -263,7 +279,7 @@ class ColorPaletteStudioActivity : SettingsPageActivity() {
                 })
                 inRow.addView(TextView(ctx).apply {
                     text = "12:04 PM"
-                    setTextColor(textSec)
+                    setTextColor(inTime)
                     setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.5f)
                     gravity = Gravity.END
                 })
@@ -273,7 +289,7 @@ class ColorPaletteStudioActivity : SettingsPageActivity() {
                 val outRow = LinearLayout(ctx).apply {
                     orientation = LinearLayout.VERTICAL
                     background = roundedBg(outBubble, 16f)
-                    setPadding(dp(12f), dp(8f), dp(12f), dp(7f))
+                    setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
                 }
                 outRow.addView(TextView(ctx).apply {
                     text = "I meant the file. ✎"
@@ -282,7 +298,7 @@ class ColorPaletteStudioActivity : SettingsPageActivity() {
                 })
                 outRow.addView(TextView(ctx).apply {
                     text = "12:05 PM  ✓✓"
-                    setTextColor(textSec)
+                    setTextColor(outTime)
                     setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.5f)
                     gravity = Gravity.END
                 })
@@ -424,6 +440,10 @@ class ColorPaletteStudioActivity : SettingsPageActivity() {
      * anchored cleanly directly beneath the template strip.
      */
     private fun buildSwatchesAndHex(ctx: Context, el: Element): View {
+        swatchStrips[el.id]?.let { existing ->
+            updateSwatchSelection(el)
+            return existing
+        }
         val ov = MonetColorPaletteOverrides.get(el.id)
         val textPri = getThemedColor(Theme.key_windowBackgroundWhiteBlackText)
         val textSec = getThemedColor(Theme.key_windowBackgroundWhiteGrayText)
@@ -451,6 +471,7 @@ class ColorPaletteStudioActivity : SettingsPageActivity() {
             0xFF15803D.toInt(), 0xFFDC2626.toInt(), 0xFFFFFFFF.toInt(),
         )
         val circlePx = dp(35f) // 115% of 30dp
+        val dotsList = ArrayList<Pair<Int, TextView>>(presets.size)
         for (presetColor in presets) {
             val isSelected = ov.color == presetColor
             val dot = TextView(ctx).apply {
@@ -469,14 +490,14 @@ class ColorPaletteStudioActivity : SettingsPageActivity() {
                 setOnClickListener {
                     val cur = MonetColorPaletteOverrides.get(el.id)
                     MonetColorPaletteOverrides.set(el.id, presetColor, cur.dimPercent, cur.alphaPercent)
+                    updateSwatchSelection(el)
                     syncElementVisuals(el)
-                    // Rebuild strip border selection cleanly
-                    val idx = swatchStrips[el.id]
-                    if (idx != null) listView?.adapter?.update(true)
                 }
             }
+            dotsList.add(presetColor to dot)
             strip.addView(dot, LinearLayout.LayoutParams(circlePx, circlePx).apply { rightMargin = dp(10f) })
         }
+        swatchDotViews[el.id] = dotsList
         scroll.addView(strip)
         root.addView(scroll)
 
@@ -607,9 +628,26 @@ class ColorPaletteStudioActivity : SettingsPageActivity() {
         refreshLivePreviewOnly()
     }
 
+    private fun updateSwatchSelection(el: Element) {
+        val ov = MonetColorPaletteOverrides.get(el.id)
+        val textPri = getThemedColor(Theme.key_windowBackgroundWhiteBlackText)
+        val accent = getThemedColor(Theme.key_featuredStickers_addButton)
+        val dots = swatchDotViews[el.id] ?: return
+        for ((presetColor, dot) in dots) {
+            val isSelected = ov.color == presetColor
+            val fill = if (presetColor == 0) Theme.getColor(el.previewKey, resourceProvider) else presetColor
+            dot.background = roundedBg(
+                fill, 999f,
+                if (isSelected) accent else ColorUtils.setAlphaComponent(textPri, 75),
+                if (isSelected) 2.5f else 1f,
+            )
+        }
+    }
+
     private fun refreshLivePreviewOnly() {
         val ctx = context ?: return
         val card = previewCard ?: return
+        lastPreviewTab = activeTab
         populatePreviewCard(ctx, card)
     }
 

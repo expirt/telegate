@@ -90,6 +90,23 @@ object MonetColorPaletteOverrides {
             setOf("chat_topPanelBackground"),
             Theme.key_chat_topPanelBackground,
         ),
+        Element(
+            "in_time", Tab.CHATS, "Received time",
+            setOf("chat_inTimeText", "chat_inTimeSelectedText"),
+            Theme.key_chat_inTimeText,
+        ),
+        Element(
+            "out_time", Tab.CHATS, "Sent time",
+            setOf(
+                "chat_outTimeText",
+                "chat_outTimeSelectedText",
+                "chat_outSentCheck",
+                "chat_outSentCheckSelected",
+                "chat_outSentCheckRead",
+                "chat_outSentCheckReadSelected",
+            ),
+            Theme.key_chat_outTimeText,
+        ),
 
         // Tab 3: Accents, Counters & Text
         Element(
@@ -120,8 +137,8 @@ object MonetColorPaletteOverrides {
             Theme.key_windowBackgroundWhiteBlackText,
         ),
         Element(
-            "text_secondary", Tab.ACCENTS, "Secondary / Time text",
-            setOf("windowBackgroundWhiteGrayText", "chats_date", "chat_inTimeText", "chat_outTimeText"),
+            "text_secondary", Tab.ACCENTS, "Secondary / Date text",
+            setOf("windowBackgroundWhiteGrayText", "chats_date"),
             Theme.key_windowBackgroundWhiteGrayText,
         ),
     )
