@@ -12,6 +12,8 @@ import org.telegram.ui.ActionBar.Theme
 /**
  * Per-element custom color, dimming (0% = template color -> 100% = pure AMOLED #000000),
  * and transparency (100% = solid -> 0% = transparent) overrides for Material/Expressive UI.
+ *
+ * Uses compile-time Theme.key_* Int IDs and Theme.setColor(...) — zero reflection, 100% R8-safe.
  */
 object MonetColorPaletteOverrides {
     private const val PREFS_NAME = "telegator_color_overrides"
@@ -27,6 +29,7 @@ object MonetColorPaletteOverrides {
         val tab: Tab,
         val title: String,
         val themeKeys: Set<String>,
+        val keyIds: IntArray,
         val previewKey: Int,
     )
 
@@ -44,26 +47,31 @@ object MonetColorPaletteOverrides {
         Element(
             "app_bg", Tab.MAIN, "Main background",
             setOf("windowBackgroundWhite", "inu_dialogsBackground", "windowBackgroundGray"),
+            intArrayOf(Theme.key_windowBackgroundWhite, Theme.key_inu_dialogsBackground, Theme.key_windowBackgroundGray),
             Theme.key_windowBackgroundWhite,
         ),
         Element(
             "cards_bg", Tab.MAIN, "Cards & sections",
             setOf("dialogBackground", "windowBackgroundWhite", "listSelector"),
+            intArrayOf(Theme.key_dialogBackground, Theme.key_windowBackgroundWhite, Theme.key_listSelector),
             Theme.key_windowBackgroundWhite,
         ),
         Element(
             "top_bar", Tab.MAIN, "Top bar / Header",
             setOf("actionBarDefault", "glass_targetMainTopPanel", "actionBarDefaultArchived"),
+            intArrayOf(Theme.key_actionBarDefault, Theme.key_glass_targetMainTopPanel, Theme.key_actionBarDefaultArchived),
             Theme.key_actionBarDefault,
         ),
         Element(
             "bottom_bar", Tab.MAIN, "Bottom / Nav bar",
             setOf("glass_targetMainBottomPanel"),
+            intArrayOf(Theme.key_glass_targetMainBottomPanel),
             Theme.key_actionBarDefault,
         ),
         Element(
             "dividers", Tab.MAIN, "Dividers & borders",
             setOf("divider", "dialogShadowLine"),
+            intArrayOf(Theme.key_divider, Theme.key_dialogShadowLine),
             Theme.key_divider,
         ),
 
@@ -71,31 +79,37 @@ object MonetColorPaletteOverrides {
         Element(
             "chat_bg", Tab.CHATS, "Chat background",
             setOf("chat_wallpaper", "chat_wallpaper_gradient_to1", "chat_wallpaper_gradient_to2", "chat_wallpaper_gradient_to3"),
+            intArrayOf(Theme.key_chat_wallpaper, Theme.key_chat_wallpaper_gradient_to1, Theme.key_chat_wallpaper_gradient_to2, Theme.key_chat_wallpaper_gradient_to3),
             Theme.key_chat_wallpaper,
         ),
         Element(
             "out_bubble", Tab.CHATS, "Outgoing bubble",
             setOf("chat_outBubble", "chat_outBubbleSelected", "chat_outBubbleGradient"),
+            intArrayOf(Theme.key_chat_outBubble, Theme.key_chat_outBubbleSelected, Theme.key_chat_outBubbleGradient),
             Theme.key_chat_outBubble,
         ),
         Element(
             "in_bubble", Tab.CHATS, "Incoming bubble",
             setOf("chat_inBubble", "chat_inBubbleSelected"),
+            intArrayOf(Theme.key_chat_inBubble, Theme.key_chat_inBubbleSelected),
             Theme.key_chat_inBubble,
         ),
         Element(
             "input_bar", Tab.CHATS, "Input bar",
             setOf("chat_messagePanelBackground"),
+            intArrayOf(Theme.key_chat_messagePanelBackground),
             Theme.key_chat_messagePanelBackground,
         ),
         Element(
             "chat_top_bar", Tab.CHATS, "Chat header bar",
             setOf("chat_topPanelBackground"),
+            intArrayOf(Theme.key_chat_topPanelBackground),
             Theme.key_chat_topPanelBackground,
         ),
         Element(
             "in_time", Tab.CHATS, "Received time",
             setOf("chat_inTimeText", "chat_inTimeSelectedText"),
+            intArrayOf(Theme.key_chat_inTimeText, Theme.key_chat_inTimeSelectedText),
             Theme.key_chat_inTimeText,
         ),
         Element(
@@ -107,6 +121,14 @@ object MonetColorPaletteOverrides {
                 "chat_outSentCheckSelected",
                 "chat_outSentCheckRead",
                 "chat_outSentCheckReadSelected",
+            ),
+            intArrayOf(
+                Theme.key_chat_outTimeText,
+                Theme.key_chat_outTimeSelectedText,
+                Theme.key_chat_outSentCheck,
+                Theme.key_chat_outSentCheckSelected,
+                Theme.key_chat_outSentCheckRead,
+                Theme.key_chat_outSentCheckReadSelected,
             ),
             Theme.key_chat_outTimeText,
         ),
@@ -122,26 +144,38 @@ object MonetColorPaletteOverrides {
                 "chats_actionBackground",
                 "actionBarActionModeDefaultIcon",
             ),
+            intArrayOf(
+                Theme.key_featuredStickers_addButton,
+                Theme.key_switchTrackChecked,
+                Theme.key_windowBackgroundWhiteBlueHeader,
+                Theme.key_checkboxCheck,
+                Theme.key_chats_actionBackground,
+                Theme.key_actionBarActionModeDefaultIcon,
+            ),
             Theme.key_featuredStickers_addButton,
         ),
         Element(
             "unread_badge", Tab.ACCENTS, "Unread counter",
             setOf("chats_unreadCounter", "chats_unreadCounterMuted"),
+            intArrayOf(Theme.key_chats_unreadCounter, Theme.key_chats_unreadCounterMuted),
             Theme.key_chats_unreadCounter,
         ),
         Element(
             "links", Tab.ACCENTS, "Links & highlights",
             setOf("windowBackgroundWhiteLinkText", "chat_messageLinkIn", "chat_messageLinkOut"),
+            intArrayOf(Theme.key_windowBackgroundWhiteLinkText, Theme.key_chat_messageLinkIn, Theme.key_chat_messageLinkOut),
             Theme.key_windowBackgroundWhiteLinkText,
         ),
         Element(
             "text_primary", Tab.ACCENTS, "Primary text",
             setOf("windowBackgroundWhiteBlackText", "chat_messageTextIn", "chat_messageTextOut"),
+            intArrayOf(Theme.key_windowBackgroundWhiteBlackText, Theme.key_chat_messageTextIn, Theme.key_chat_messageTextOut),
             Theme.key_windowBackgroundWhiteBlackText,
         ),
         Element(
             "text_secondary", Tab.ACCENTS, "Secondary / Date text",
             setOf("windowBackgroundWhiteGrayText", "chats_date"),
+            intArrayOf(Theme.key_windowBackgroundWhiteGrayText, Theme.key_chats_date),
             Theme.key_windowBackgroundWhiteGrayText,
         ),
     )
@@ -160,9 +194,6 @@ object MonetColorPaletteOverrides {
     private val cache = HashMap<String, Override>()
     @Volatile private var hasAny = false
     private val templateSnapshot = SparseIntArray()
-    private val keyNameToIdCache = HashMap<String, Int>()
-    @Volatile private var currentColorsField: java.lang.reflect.Field? = null
-    @Volatile private var currentColorsFieldLookedUp = false
 
     private fun prefs() = ApplicationLoader.applicationContext
         .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -231,36 +262,14 @@ object MonetColorPaletteOverrides {
         prefs().edit().clear().apply()
     }
 
-    private fun resolveThemeKeyId(keyName: String): Int {
-        synchronized(keyNameToIdCache) {
-            keyNameToIdCache[keyName]?.let { return it }
-            val id = runCatching {
-                Theme::class.java.getField("key_$keyName").getInt(null)
-            }.getOrDefault(-1)
-            keyNameToIdCache[keyName] = id
-            return id
-        }
-    }
-
-    private fun getCurrentColorsMap(): SparseIntArray? {
-        if (!currentColorsFieldLookedUp) {
-            currentColorsFieldLookedUp = true
-            currentColorsField = runCatching {
-                Theme::class.java.getDeclaredField("currentColors").apply { isAccessible = true }
-            }.getOrNull()
-        }
-        return runCatching { currentColorsField?.get(null) as? SparseIntArray }.getOrNull()
-    }
-
     /**
      * Directly writes every modified Color Palette Studio override into Telegram's live
-     * `Theme.currentColors` SparseIntArray so overrides take effect immediately on ALL
-     * themes (Monet, Material 3, Expressive 3, Dark, Night, AMOLED) and persist across reloads.
+     * theme via `Theme.setColor(keyId, color, false)` + `Theme.refreshThemeColors()`.
+     * Works on ALL themes (Monet, Material 3, Expressive 3, Dark, Night, AMOLED).
      */
     @JvmStatic
     fun applyToActiveTheme(notify: Boolean = true): Boolean {
         ensureLoaded()
-        val colors = getCurrentColorsMap() ?: return false
         if (!hasAny) {
             templateSnapshot.clear()
             return false
@@ -269,34 +278,33 @@ object MonetColorPaletteOverrides {
         synchronized(cache) {
             for (el in ELEMENTS) {
                 val ov = cache[el.id] ?: continue
-                for (keyName in el.themeKeys) {
-                    val keyId = resolveThemeKeyId(keyName)
-                    if (keyId < 0) continue
-                    val idx = colors.indexOfKey(keyId)
-                    val curColor = if (idx >= 0) colors.valueAt(idx) else Theme.getColor(keyId)
+                for (keyId in el.keyIds) {
+                    val curColor = Theme.getColor(keyId)
                     if (templateSnapshot.indexOfKey(keyId) < 0) {
                         templateSnapshot.put(keyId, curColor)
                     }
                     val baseColor = templateSnapshot.get(keyId)
                     val nextColor = if (ov.isModified) resolveWithOverride(baseColor, ov) else baseColor
                     if (nextColor != curColor) {
-                        colors.put(keyId, nextColor)
+                        Theme.setColor(keyId, nextColor, false)
                         changed++
                     }
                 }
             }
         }
+        runCatching { Theme.refreshThemeColors() }
         if (notify) {
             runCatching {
-                NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.didSetNewTheme, false, false, null)
                 val active = Theme.getActiveTheme()
-                if (active != null) {
-                    NotificationCenter.getGlobalInstance().postNotificationName(
-                        NotificationCenter.needSetDayNightTheme, active, Theme.isCurrentThemeNight(), null, -1
-                    )
-                }
+                val isNight = Theme.isCurrentThemeNight()
+                // Exact contract in Telegram LaunchActivity.didReceivedNotification:
+                // didSetNewTheme(Boolean isNight, Boolean checkNavigationBarColor)
+                NotificationCenter.getGlobalInstance().postNotificationName(
+                    NotificationCenter.didSetNewTheme, isNight, true
+                )
             }.onFailure { FileLog.e("MonetColorPaletteOverrides: notify failed", it) }
         }
+        FileLog.d("MonetColorPaletteOverrides: applyToActiveTheme changed=$changed notify=$notify")
         return changed > 0
     }
 
@@ -307,12 +315,6 @@ object MonetColorPaletteOverrides {
         }
     }
 
-    /**
-     * Resolves an element's final display color given its template base color.
-     * - dimPercent 0% = exact template/custom color
-     * - dimPercent 100% = pure AMOLED black (#000000)
-     * - alphaPercent 100% = fully opaque (preserves template alpha)
-     */
     @JvmStatic
     fun resolveWithOverride(templateColor: Int, ov: Override): Int {
         var c = if (ov.color != 0) ov.color else templateColor
