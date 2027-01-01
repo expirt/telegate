@@ -667,8 +667,9 @@ class ColorPaletteStudioActivity : SettingsPageActivity() {
                 }
             }
             BUTTON_APPLY_LIVE -> {
-                MonetHelper.onStyleChanged()
+                MonetColorPaletteOverrides.applyToActiveTheme(notify = true)
                 BulletinFactory.of(this).createSimpleBulletin(R.raw.done, "Applied palette live").show()
+                refreshLivePreviewOnly()
                 listView?.adapter?.update(true)
             }
             BUTTON_RESET_ALL -> {

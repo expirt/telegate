@@ -683,7 +683,9 @@ object MonetHelper {
         if (!LaunchActivity.isResumed || DialogsActivity.switchingTheme) return false
 
         val isNight: Boolean = Theme.isCurrentThemeNight()
+        MonetColorPaletteOverrides.clearSnapshot()
         Theme.applyTheme(activeTheme, isNight)
+        MonetColorPaletteOverrides.applyToActiveTheme(notify = false)
         NotificationCenter.getGlobalInstance().postNotificationName(
             NotificationCenter.needSetDayNightTheme, activeTheme, isNight, null, -1
         )

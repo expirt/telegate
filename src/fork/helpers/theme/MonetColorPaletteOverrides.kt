@@ -2,8 +2,11 @@ package desu.inugram.helpers.theme
 
 import android.content.Context
 import android.graphics.Color
+import android.util.SparseIntArray
 import androidx.core.graphics.ColorUtils
 import org.telegram.messenger.ApplicationLoader
+import org.telegram.messenger.FileLog
+import org.telegram.messenger.NotificationCenter
 import org.telegram.ui.ActionBar.Theme
 
 /**
@@ -156,6 +159,10 @@ object MonetColorPaletteOverrides {
     @Volatile private var loaded = false
     private val cache = HashMap<String, Override>()
     @Volatile private var hasAny = false
+    private val templateSnapshot = SparseIntArray()
+    private val keyNameToIdCache = HashMap<String, Int>()
+    @Volatile private var currentColorsField: java.lang.reflect.Field? = null
+    @Volatile private var currentColorsFieldLookedUp = false
 
     private fun prefs() = ApplicationLoader.applicationContext
         .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -208,13 +215,96 @@ object MonetColorPaletteOverrides {
     }
 
     @JvmStatic
+    fun hasAnyOverride(): Boolean {
+        ensureLoaded()
+        return hasAny
+    }
+
+    @JvmStatic
     fun resetAll() {
         ensureLoaded()
         synchronized(cache) {
             for (el in ELEMENTS) cache[el.id] = Override()
             hasAny = false
+            templateSnapshot.clear()
         }
         prefs().edit().clear().apply()
+    }
+
+    private fun resolveThemeKeyId(keyName: String): Int {
+        synchronized(keyNameToIdCache) {
+            keyNameToIdCache[keyName]?.let { return it }
+            val id = runCatching {
+                Theme::class.java.getField("key_$keyName").getInt(null)
+            }.getOrDefault(-1)
+            keyNameToIdCache[keyName] = id
+            return id
+        }
+    }
+
+    private fun getCurrentColorsMap(): SparseIntArray? {
+        if (!currentColorsFieldLookedUp) {
+            currentColorsFieldLookedUp = true
+            currentColorsField = runCatching {
+                Theme::class.java.getDeclaredField("currentColors").apply { isAccessible = true }
+            }.getOrNull()
+        }
+        return runCatching { currentColorsField?.get(null) as? SparseIntArray }.getOrNull()
+    }
+
+    /**
+     * Directly writes every modified Color Palette Studio override into Telegram's live
+     * `Theme.currentColors` SparseIntArray so overrides take effect immediately on ALL
+     * themes (Monet, Material 3, Expressive 3, Dark, Night, AMOLED) and persist across reloads.
+     */
+    @JvmStatic
+    fun applyToActiveTheme(notify: Boolean = true): Boolean {
+        ensureLoaded()
+        val colors = getCurrentColorsMap() ?: return false
+        if (!hasAny) {
+            templateSnapshot.clear()
+            return false
+        }
+        var changed = 0
+        synchronized(cache) {
+            for (el in ELEMENTS) {
+                val ov = cache[el.id] ?: continue
+                for (keyName in el.themeKeys) {
+                    val keyId = resolveThemeKeyId(keyName)
+                    if (keyId < 0) continue
+                    val idx = colors.indexOfKey(keyId)
+                    val curColor = if (idx >= 0) colors.valueAt(idx) else Theme.getColor(keyId)
+                    if (templateSnapshot.indexOfKey(keyId) < 0) {
+                        templateSnapshot.put(keyId, curColor)
+                    }
+                    val baseColor = templateSnapshot.get(keyId)
+                    val nextColor = if (ov.isModified) resolveWithOverride(baseColor, ov) else baseColor
+                    if (nextColor != curColor) {
+                        colors.put(keyId, nextColor)
+                        changed++
+                    }
+                }
+            }
+        }
+        if (notify) {
+            runCatching {
+                NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.didSetNewTheme, false, false, null)
+                val active = Theme.getActiveTheme()
+                if (active != null) {
+                    NotificationCenter.getGlobalInstance().postNotificationName(
+                        NotificationCenter.needSetDayNightTheme, active, Theme.isCurrentThemeNight(), null, -1
+                    )
+                }
+            }.onFailure { FileLog.e("MonetColorPaletteOverrides: notify failed", it) }
+        }
+        return changed > 0
+    }
+
+    @JvmStatic
+    fun clearSnapshot() {
+        synchronized(cache) {
+            templateSnapshot.clear()
+        }
     }
 
     /**
