@@ -2,19 +2,10 @@ diff --git a/TMessagesProj/src/main/AndroidManifest.xml b/TMessagesProj/src/main
 index a98e347..958853d 100644
 --- a/TMessagesProj/src/main/AndroidManifest.xml
 +++ b/TMessagesProj/src/main/AndroidManifest.xml
-@@ -1627,6 +1627,26 @@
+@@ -1627,6 +1627,17 @@
              </intent-filter>
          </service>
  
-+        <service
-+            android:name="desu.inugram.proxy.TgWsProxyService"
-+            android:exported="true"
-+            android:foregroundServiceType="specialUse">
-+            <property
-+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-+                android:value="proxy" />
-+        </service>
-+
 +        <provider
 +            android:name="desu.inugram.helpers.telegator.InternalDataDocumentsProvider"
 +            android:authorities="${applicationId}.documents"

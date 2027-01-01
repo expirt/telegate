@@ -4055,7 +4055,7 @@ message = "Show a View Discussion button in place of Mute in linked channels."
 [patches."build/telegator-branding.patch"]
 author = "Telegator expirt@users.noreply.github.com"
 date = "2026-12-27T14:15:00Z"
-message = "Rebrand package and app name to Telegator and register TgWsProxyService."
+message = "Rebrand package and app name to Telegator."
 
 [patches."appearance/telegator-online-dot.patch"]
 author = "Telegator expirt@users.noreply.github.com"
