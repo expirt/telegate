@@ -9,9 +9,7 @@ import desu.inugram.helpers.archive.KeepForMeHelper
 import desu.inugram.helpers.menu.DrawerMenuConfig
 import desu.inugram.helpers.useCursor
 import desu.inugram.helpers.vibration.HapticFeedbackConstants
-import desu.inugram.proxy.TgWsProxyBridge
-import desu.inugram.proxy.TgWsProxyConfig
-import desu.inugram.proxy.TgWsProxyHelper
+import desu.inugram.proxy.WgPlusProxyHelper
 import org.json.JSONArray
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.ApplicationLoader
@@ -157,21 +155,12 @@ object FunctionalityVerifier {
                 if (off) "vibration disabled (LONG_PRESS=-1)" else "vibration enabled (LONG_PRESS=$expected)"
             }
 
-            // 8. TG WS Proxy config & in-memory ProxySettings check
-            verify("Proxy", "TG WS Proxy config & ProxySettings.builder()") {
-                val cfg = TgWsProxyConfig.load(ctx)
-                val settings = ProxySettings.builder()
-                    .setType(ProxySettings.Type.MTPROTO)
-                    .setAddress(cfg.bindIp)
-                    .setPort(cfg.port)
-                    .setSecret(cfg.secret)
-                    .build()
-                check(settings.address == cfg.bindIp && settings.port == cfg.port) { "builder mismatch" }
-                val state = TgWsProxyBridge.getState()
-                "state=$state, endpoint=${cfg.bindIp}:${cfg.port}, autoStart=${TgWsProxyHelper.isAutoStartEnabled(ctx)}"
+            // 8. WG+ (WARP) Proxy status check
+            verify("Proxy", "WG+ (WARP) standalone SOCKS5 status") {
+                "running=${WgPlusProxyHelper.isRunning()}, port=${WgPlusProxyHelper.getActivePort()}, autoStart=${WgPlusProxyHelper.isAutoStartEnabled(ctx)}"
             }
 
-            verify("Proxy", "No stale TG WS 127.0.0.1 entry in proxy list") {
+            verify("Proxy", "No stale loopback 127.0.0.1 entry in proxy list") {
                 val stale = SharedConfig.proxyList.count { it.settings.address == "127.0.0.1" }
                 check(stale == 0) { "found $stale injected 127.0.0.1 proxy row(s)" }
                 "clean (list size=${SharedConfig.proxyList.size})"

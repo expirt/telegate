@@ -141,15 +141,15 @@ object SmartSettingsSearch {
             listOf("automatic backup", "auto backup", "schedule backup", "daily backup", "weekly backup", "hourly backup", "background backup"),
         ),
         Entry(
-            "tgws-proxy",
-            "TG WS Proxy",
-            "Built-in native Rust WebSocket-to-MTProto proxy running in-memory with shield icon and check/X status.",
-            listOf("tgws", "ws proxy", "websocket", "proxy", "shield", "mtproto", "cloudflare", "fake tls", "in-memory proxy"),
+            "wgplus-proxy",
+            "WG+ (WARP)",
+            "Built-in standalone Cloudflare WARP / AmneziaWG 1.5 SOCKS5 proxy engine (no VpnService, no TUN icon).",
+            listOf("wgplus", "wg+", "warp", "wireguard", "amnezia", "socks5", "proxy", "cloudflare", "doh"),
         ),
         Entry(
             "proxy-open",
             "Proxy settings",
-            "Open Telegram proxy menu options, TG WS Proxy shortcut, and auto-disable proxy on VPN.",
+            "Open Telegram proxy menu options, WG+ (WARP) toggle, and auto-disable proxy on VPN.",
             listOf("proxy", "vpn", "auto disable proxy", "proxy list"),
         ),
         Entry(

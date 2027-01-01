@@ -18,12 +18,9 @@ import java.security.SecureRandom
 
 /**
  * Standalone WG+ (Cloudflare WARP / WireGuard / AmneziaWG) userspace SOCKS5 engine
- * powered by libgojni.so + assets/wgbridge_only.dex.
+ * powered by libgojni.so + wgbridge_only.dex (packaged as classes<N+1>.dex).
  *
- * Strictly independent & mutually exclusive with TG WS Proxy:
  *  - No VpnService, no TUN, no VPN status bar icon, no conflict with other VPNs.
- *  - Enabling WG+ automatically stops TG WS Proxy.
- *  - Enabling TG WS Proxy automatically stops WG+.
  */
 object WgPlusProxyHelper {
     private const val PREFS = "wgplus_proxy_prefs"
@@ -221,9 +218,6 @@ object WgPlusProxyHelper {
         val enable = !running
         Utilities.globalQueue.postRunnable {
             if (enable) {
-                // Mutual exclusion: always stop TG WS Proxy before starting WG+
-                TgWsProxyHelper.setAutoStartEnabled(appCtx, false)
-                TgWsProxyBridge.stop(appCtx)
                 val res = startInternal(appCtx)
                 AndroidUtilities.runOnUIThread {
                     if (res.first) {

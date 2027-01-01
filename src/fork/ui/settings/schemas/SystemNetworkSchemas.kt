@@ -28,8 +28,18 @@ internal object SystemNetworkSchemas {
     val PROXY = schema("proxy", R.string.ProxySettings, R.drawable.proxy_on_solar, R.string.InuRootSystem) {
         section(0, R.string.InuProxyListMenuInfo) {
             button(
-                "tgws-proxy", R.string.TelegatorTgWsProxy, R.drawable.outline_shield_check,
-                click = { page, _ -> page.presentFragment(desu.inugram.proxy.TgWsProxySettingsActivity()) },
+                "wgplus-proxy", R.string.TelegatorWgPlusProxy, R.drawable.proxy_on_solar,
+                value = {
+                    if (desu.inugram.proxy.WgPlusProxyHelper.isRunning()) {
+                        "127.0.0.1:${desu.inugram.proxy.WgPlusProxyHelper.getActivePort()}"
+                    } else {
+                        "Off"
+                    }
+                },
+                click = { page, _ ->
+                    val ctx = page.context ?: return@button
+                    desu.inugram.proxy.WgPlusProxyHelper.toggle(ctx) { _, _ -> page.refresh() }
+                },
             )
             toggle(InuConfig.PROXY_LIST_MENU, R.string.InuProxyListMenu)
             toggle(

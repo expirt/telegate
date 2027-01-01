@@ -289,7 +289,7 @@ object InuHooks {
         Utilities.globalQueue.postRunnable {
             CloudSettingsHelper.syncAutoSyncListener()
             ProxyVpnHelper.init(context)
-            desu.inugram.proxy.TgWsProxyHelper.maybeAutoStart(context)
+            desu.inugram.proxy.WgPlusProxyHelper.maybeAutoStart(context)
             desu.inugram.helpers.chat.LocalEditHelper.preload()
             desu.inugram.helpers.chat.LocalReactionsHelper.preload()
             if (InuConfig.STRIP_TRACKING_PARAMS_ON_OPEN.value || InuConfig.STRIP_TRACKING_PARAMS_ON_PASTE.value) {

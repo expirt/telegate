@@ -124,7 +124,7 @@ class UiStudioActivity : SettingsPageActivity() {
             items.add(UItem.asButton(SET_DROP_MATERIAL, R.drawable.entiny_material_three, "Material Design (pill ring)", if (isMat) "Active" else ""))
         }
 
-        // 4. Status Pill Card (TG-WS ping pill)
+        // 4. Status Pill Card (WG+ ping pill)
         items.add(UItem.asCustom(CARD_PILL, buildPillCard(ctx, accent, surface, bg, textMain, textSub)))
         if (expandedCard == CARD_PILL) {
             items.add(UItem.asCheck(TOGGLE_NO_DOH, "No DNS-over-HTTPS proxy lookup").setChecked(InuConfig.NO_DOH_PROXY_LOOKUP.value))
@@ -404,7 +404,7 @@ class UiStudioActivity : SettingsPageActivity() {
             addView(pill, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER))
         }
         val noDoh = InuConfig.NO_DOH_PROXY_LOOKUP.value
-        return cardShell(ctx, surface, "Status Pill (TG-WS)", "Ping-only · No-DoH: ${if (noDoh) "On" else "Off"}", textMain, textSub, stage, expandedCard == CARD_PILL)
+        return cardShell(ctx, surface, "Status Pill (WG+)", "Ping-only · No-DoH: ${if (noDoh) "On" else "Off"}", textMain, textSub, stage, expandedCard == CARD_PILL)
     }
 
     private fun buildPaletteCard(ctx: Context, accent: Int, surface: Int, textMain: Int, textSub: Int): View {

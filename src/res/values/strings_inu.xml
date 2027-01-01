@@ -549,7 +549,7 @@
     <string name="TelegatorSyncDatabase">Sync database</string>
     <string name="TelegatorDbTakeout">Takeout</string>
     <string name="TelegatorRestoreFromFile">Restore from file</string>
-    <string name="TelegatorTgWsProxy">TG WS Proxy</string>
+    <string name="TelegatorWgPlusProxy">WG+ (WARP)</string>
     <string name="TelegatorMenuElements">Menu elements</string>
     <string name="TelegatorMenuElementsReorder">Reorder &amp; dividers</string>
     <string name="TelegatorVerifySection">Verify functionality</string>
@@ -2932,7 +2932,7 @@
     <string name="InuChannelBottomDiscuss">Show group instead of Mute</string>
     <string name="InuChannelBottomDiscussInfo">In channels with a linked discussion group, the bottom bar opens the group instead of toggling notifications</string>
     <string name="TelegatorNoDohProxyLookup">No DNS-over-HTTPS proxy lookup</string>
-    <string name="TelegatorNoDohProxyLookupInfo">Avoids external DoH proxy resolution leaks; local TG-WS (127.0.0.1) is unaffected.</string>
+    <string name="TelegatorNoDohProxyLookupInfo">Avoids external DoH proxy resolution leaks; local loopback (127.0.0.1) is unaffected.</string>
     <string name="TelegatorStripMediaMetadata">Strip metadata from outgoing files</string>
     <string name="TelegatorStripMediaMetadataInfo">Losslessly strips EXIF/GPS/XMP/IPTC/comment metadata from JPEG and PNG files before sending.</string>
     <string name="TelegatorDatabaseBackup">Database Backup</string>

@@ -44,7 +44,6 @@ object SettingsBackupHelper {
         "telegator_true_online",
         "telegator_immutable_chats",
         "telegator_db_sync",
-        "tgwsproxy_prefs",
         "contact_custom_emojis",
         "inu_local_names",
         "inu_local_reactions",
@@ -52,7 +51,6 @@ object SettingsBackupHelper {
     )
     private val EXTRA_PREF_EXCLUDED_KEYS: Map<String, Set<String>> = mapOf(
         "telegator_db_sync" to setOf("vault_dialog_id", "vault_title", "auto_backup_last_ts"),
-        "tgwsproxy_prefs" to setOf("secret"),
     )
     private val SECRET_KEY_REGEX = Regex("(secret|token|api_?key|password|passwd|auth|cookie)", RegexOption.IGNORE_CASE)
 

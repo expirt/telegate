@@ -3,7 +3,7 @@ package desu.inugram.helpers.pillstack.pills
 import android.annotation.SuppressLint
 import android.content.Context
 import desu.inugram.helpers.pillstack.PillType
-import desu.inugram.proxy.TgWsProxyBridge
+import desu.inugram.proxy.WgPlusProxyHelper
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.LocaleController
 import org.telegram.messenger.NotificationCenter
@@ -22,9 +22,9 @@ class ProxyPill(context: Context, resourcesProvider: Theme.ResourcesProvider?) :
     BasePill(context, resourcesProvider), NotificationCenter.NotificationCenterDelegate {
 
     private var lastAccount = 0
-    @Volatile private var cachedTgwsPingMs: Long = -1L
-    @Volatile private var lastTgwsPingAtMs: Long = 0L
-    @Volatile private var tgwsPingInFlight: Boolean = false
+    @Volatile private var cachedWgPlusPingMs: Long = -1L
+    @Volatile private var lastWgPlusPingAtMs: Long = 0L
+    @Volatile private var wgPlusPingInFlight: Boolean = false
 
     init {
         setupPill(startPaddingDp = 8f, endPaddingDp = 10f, iconGapDp = 2f)
@@ -59,16 +59,16 @@ class ProxyPill(context: Context, resourcesProvider: Theme.ResourcesProvider?) :
 
     override fun onUpdateData(force: Boolean) {
         val enabled = SharedConfig.isProxyEnabled()
-        val tgwsRunning = TgWsProxyBridge.getState() == TgWsProxyBridge.State.RUNNING
+        val wgPlusRunning = WgPlusProxyHelper.isRunning()
         val state = ConnectionsManager.getInstance(UserConfig.selectedAccount).connectionState
         val connected = state == ConnectionsManager.ConnectionStateConnected || state == ConnectionsManager.ConnectionStateUpdating
         val previous = textView.text?.toString().orEmpty()
 
         val text: String
-        if (tgwsRunning && (!enabled || SharedConfig.currentProxy == null)) {
-            maybeMeasureTgwsPing(force)
+        if (wgPlusRunning && (!enabled || SharedConfig.currentProxy == null)) {
+            maybeMeasureWgPlusPing(force)
             if (connected) {
-                val ping = cachedTgwsPingMs
+                val ping = cachedWgPlusPingMs
                 iconView.setImageResource(R.drawable.proxy_on_solar)
                 text = if (ping > 0) LocaleController.formatString(R.string.InuPillStackProxyPing, ping)
                 else LocaleController.getString(R.string.MenuProxyConnected)
@@ -101,12 +101,12 @@ class ProxyPill(context: Context, resourcesProvider: Theme.ResourcesProvider?) :
         updateColors()
     }
 
-    private fun maybeMeasureTgwsPing(force: Boolean) {
-        val port = TgWsProxyBridge.getBoundPort()
-        if (port <= 0 || tgwsPingInFlight) return
+    private fun maybeMeasureWgPlusPing(force: Boolean) {
+        val port = WgPlusProxyHelper.getActivePort()
+        if (port <= 0 || wgPlusPingInFlight) return
         val now = System.currentTimeMillis()
-        if (!force && lastTgwsPingAtMs != 0L && now - lastTgwsPingAtMs < 5_000L) return
-        tgwsPingInFlight = true
+        if (!force && lastWgPlusPingAtMs != 0L && now - lastWgPlusPingAtMs < 5_000L) return
+        wgPlusPingInFlight = true
         Utilities.globalQueue.postRunnable {
             var measured = -1L
             try {
@@ -118,9 +118,9 @@ class ProxyPill(context: Context, resourcesProvider: Theme.ResourcesProvider?) :
             } catch (_: Throwable) {
                 measured = -1L
             } finally {
-                cachedTgwsPingMs = measured
-                lastTgwsPingAtMs = System.currentTimeMillis()
-                tgwsPingInFlight = false
+                cachedWgPlusPingMs = measured
+                lastWgPlusPingAtMs = System.currentTimeMillis()
+                wgPlusPingInFlight = false
                 AndroidUtilities.runOnUIThread {
                     if (isAttachedToWindow) onUpdateData(false)
                 }
@@ -144,7 +144,7 @@ class ProxyPill(context: Context, resourcesProvider: Theme.ResourcesProvider?) :
         val state = ConnectionsManager.getInstance(UserConfig.selectedAccount).connectionState
         val connected = state == ConnectionsManager.ConnectionStateConnected || state == ConnectionsManager.ConnectionStateUpdating
         if (!connected) return false
-        if (TgWsProxyBridge.getState() == TgWsProxyBridge.State.RUNNING) return true
+        if (WgPlusProxyHelper.isRunning()) return true
         return SharedConfig.isProxyEnabled() && SharedConfig.currentProxy != null
     }
 }

@@ -16,7 +16,6 @@ This document tracks every setting preference store included in or excluded from
    - `telegator_features` — all non-secret keys
    - `telegator_true_online` — all non-secret keys
    - `telegator_db_sync` — schedule & media checklist prefs only (excludes `vault_dialog_id`, `vault_title`, `auto_backup_last_ts`)
-   - `tgwsproxy_prefs` — non-secret proxy settings only (excludes `secret` and any secret/token/key/pass/auth key)
    - `contact_custom_emojis` — all non-secret keys
    - `inu_local_names` — all non-secret keys
    - `inu_local_reactions` — all non-secret keys
@@ -51,7 +50,7 @@ This document tracks every setting preference store included in or excluded from
 | `frostbite-transparency` | Frostbite transparency (frosted glass blur on menus) | `inugram.xml`: `frostbite_transparency` |
 | `frostbite-blur-intensity` | Frostbite blur intensity slider (10–100, collapsible) | `inugram.xml`: `frostbite_blur_intensity` |
 | `ios-message-menu-anim-ms` | Altergator effect menu animation slider (80–600ms) | `inugram.xml`: `ios_message_menu_anim_ms` |
-| `no-doh-proxy-lookup` | No DNS-over-HTTPS proxy lookup (leaves local TG-WS untouched) | `inugram.xml`: `no_doh_proxy_lookup` |
+| `no-doh-proxy-lookup` | No DNS-over-HTTPS proxy lookup (leaves local loopback proxy untouched) | `inugram.xml`: `no_doh_proxy_lookup` |
 | `strip-media-metadata` | Losslessly strip metadata from outgoing JPEG/PNG files | `inugram.xml`: `strip_media_metadata` |
 | `archive-export` | Export archive DB (deleted & edited) to Download as `.sqlite`, `.sqlite.gz` (level-9), or `.json` | `ArchivePortableBackup.kt` |
 | `restore-from-file` | Import archive DB (`.sqlite`, `.sqlite.gz`, `.db`, or `.json`) with dedupe & lossless inline chat BLOBs | `ArchivePortableBackup.kt` |
@@ -59,7 +58,7 @@ This document tracks every setting preference store included in or excluded from
 | `paranoia-safe-code` | Safe code (4–16 digits, exits camouflage mode) | `telegator_panic_code.xml`: `safe_code` |
 | `drop-bar-style` | Drop-to-chat bar style (Rich Flavor / Material Design) | `inugram.xml`: `drop_bar_style` |
 | `ui-studio-open` | Live Preview Studio (all Telegator live cards + entinyGram UI pages) | `UiStudioActivity.kt` |
-| `wgplus-proxy` | WG+ (WARP / AmneziaWG 1.5 + DoH + MTU 1280) standalone SOCKS5 toggle in Proxy menu (mutually exclusive with TG WS Proxy) | `WgPlusProxyHelper.kt` |
+| `wgplus-proxy` | WG+ (WARP / AmneziaWG 1.5 + DoH + MTU 1280) standalone SOCKS5 engine & toggle in Proxy menu | `WgPlusProxyHelper.kt` |
 | `backup-settings-open` | Backup & reset page (restored upstream entinyGram) | `BackupSettingsActivity.kt` |
 | `database-backup-open` | Database Backup (DB sync, vault, automatic backups, Export `.sqlite`/`.sqlite.gz`/`.json`, unified Restore from file) | `DatabaseBackupSettingsActivity.kt` |
 | `db-auto-backup` | Automatic background DB backups | `telegator_db_sync.xml`: `auto_backup_interval_ms` |
@@ -71,6 +70,5 @@ This document tracks every setting preference store included in or excluded from
 | `show-online-indicator` | Hide online dot | `inugram.xml`: `show_online_indicator` |
 | `monet-theme` | Monet theme | `themeconfig.xml` + `inugram.xml`: `monet_style`, `monet_preset_color` |
 | `menu-items-visibility` | Cleanup → Menu item visibility (incl. Profile 3-dot) | `inugram.xml`: `hidden_menu_actions` |
-| `tgws-proxy` | Built-in TG WS Proxy | `tgwsproxy_prefs.xml` *(secret excluded)* |
 | `chat-views-bottom` | Reachable views list ("Seen by" position) | `inugram.xml`: `chat_views_bottom` |
 | `restricted-features` | Restrictions bypass / Content Protection | `inugram.xml`: `auto_save_stories`, `save_any_story` |

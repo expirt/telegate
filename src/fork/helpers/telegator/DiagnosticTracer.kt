@@ -7,7 +7,7 @@ import desu.inugram.helpers.dialogs.LocalFoldersHelper
 import desu.inugram.helpers.dialogs.SystemFoldersHelper
 import desu.inugram.helpers.security.GhostHelper
 import desu.inugram.helpers.security.ParanoiaHelper
-import desu.inugram.proxy.TgWsProxyBridge
+import desu.inugram.proxy.WgPlusProxyHelper
 import org.telegram.messenger.FileLog
 import org.telegram.messenger.MessagesController
 import org.telegram.messenger.NotificationCenter
@@ -100,8 +100,8 @@ object DiagnosticTracer : NotificationCenter.NotificationCenterDelegate {
         try {
             val activeTheme = Theme.getActiveTheme()?.name ?: "null"
             val isNight = Theme.isCurrentThemeNight()
-            val tgwsState = TgWsProxyBridge.getState()
-            val tgwsPort = TgWsProxyBridge.getBoundPort()
+            val wgRunning = WgPlusProxyHelper.isRunning()
+            val wgPort = WgPlusProxyHelper.getActivePort()
             FileLog.d(
                 "$TAG [SNAPSHOT:$reason] selected=${UserConfig.selectedAccount} " +
                     "theme=$activeTheme night=$isNight monet=${InuConfig.MONET_STYLE.value} " +
@@ -111,7 +111,7 @@ object DiagnosticTracer : NotificationCenter.NotificationCenterDelegate {
                     "folderGroups=${InuConfig.FOLDER_GROUPS.value} localFolders=${InuConfig.LOCAL_FOLDERS.value} " +
                     "hideAllTab=${InuConfig.HIDE_ALL_CHATS_TAB.value} tabsBottom=${InuConfig.FOLDER_TABS_AT_BOTTOM.value} " +
                     "infSwipe=${InuConfig.FOLDERS_INFINITE_SWIPE.value} " +
-                    "tgws=$tgwsState:$tgwsPort onlineDot=${InuConfig.SHOW_ONLINE_INDICATOR.value} " +
+                    "wgplus=$wgRunning:$wgPort onlineDot=${InuConfig.SHOW_ONLINE_INDICATOR.value} " +
                     "dotAnimMs=${InuConfig.ONLINE_DOT_ANIM_MS.value}"
             )
             for (a in 0 until UserConfig.MAX_ACCOUNT_COUNT) {
@@ -165,11 +165,11 @@ object DiagnosticTracer : NotificationCenter.NotificationCenterDelegate {
             }
             NotificationCenter.didUpdateConnectionState -> {
                 val state = ConnectionsManager.getInstance(account).connectionState
-                FileLog.d("$TAG [CONN] acc=$account state=$state tgws=${TgWsProxyBridge.getState()}:${TgWsProxyBridge.getBoundPort()}")
+                FileLog.d("$TAG [CONN] acc=$account state=$state wgplus=${WgPlusProxyHelper.isRunning()}:${WgPlusProxyHelper.getActivePort()}")
             }
             NotificationCenter.proxySettingsChanged, NotificationCenter.proxyCheckDone -> {
                 val label = if (id == NotificationCenter.proxySettingsChanged) "proxySettingsChanged" else "proxyCheckDone"
-                FileLog.d("$TAG [PROXY] $label tgws=${TgWsProxyBridge.getState()}:${TgWsProxyBridge.getBoundPort()}")
+                FileLog.d("$TAG [PROXY] $label wgplus=${WgPlusProxyHelper.isRunning()}:${WgPlusProxyHelper.getActivePort()}")
             }
             NotificationCenter.didSetNewTheme, NotificationCenter.needSetDayNightTheme, NotificationCenter.reloadInterface -> {
                 val label = when (id) {
