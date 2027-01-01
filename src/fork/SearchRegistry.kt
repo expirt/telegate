@@ -29,6 +29,7 @@ import desu.inugram.ui.settings.DialogsMenuOrderActivity
 import desu.inugram.ui.settings.FeedExcludedChannelsSettingsActivity
 import desu.inugram.ui.settings.GhostModeSettingsActivity
 import desu.inugram.ui.settings.InuSettingsActivity
+import desu.inugram.ui.settings.ColorPaletteStudioActivity
 import desu.inugram.ui.settings.Material3SettingsActivity
 import desu.inugram.ui.settings.MessageDesignSettingsActivity
 import desu.inugram.ui.settings.MessageMenuOrderActivity
@@ -106,6 +107,7 @@ object SearchRegistry {
             add(ForwardProOrderActivity.PAGE)
             add(ProfileSettingsMenuOrderActivity.PAGE)
             add(Material3SettingsActivity.PAGE)
+            add(ColorPaletteStudioActivity.PAGE)
             add(DrawerMenuOrderActivity.PAGE)
             add(FontsSettingsActivity.PAGE)
             add(FontStackActivity.PAGE)

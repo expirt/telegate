@@ -16,6 +16,7 @@ This document tracks every setting preference store included in or excluded from
    - `telegator_features` — all non-secret keys
    - `telegator_true_online` — all non-secret keys
    - `telegator_db_sync` — schedule & media checklist prefs only (excludes `vault_dialog_id`, `vault_title`, `auto_backup_last_ts`)
+   - `telegator_color_overrides` — per-element color, dimming (0–100% AMOLED), and opacity overrides
    - `contact_custom_emojis` — all non-secret keys
    - `inu_local_names` — all non-secret keys
    - `inu_local_reactions` — all non-secret keys
@@ -58,6 +59,7 @@ This document tracks every setting preference store included in or excluded from
 | `paranoia-safe-code` | Safe code (4–16 digits, exits camouflage mode) | `telegator_panic_code.xml`: `safe_code` |
 | `drop-bar-style` | Drop-to-chat bar style (Rich Flavor / Material Design) | `inugram.xml`: `drop_bar_style` |
 | `ui-studio-open` | Live Preview Studio (all Telegator live cards + entinyGram UI pages) | `UiStudioActivity.kt` |
+| `color-palette-studio-open` | Color Palette Studio (Main UI / Chats / Accents live cards, per-element color + dim-to-AMOLED + transparency sliders) | `telegator_color_overrides.xml` |
 | `wgplus-proxy` | WG+ (WARP / AmneziaWG 1.5 + DoH + MTU 1280) standalone SOCKS5 engine & toggle in Proxy menu | `WgPlusProxyHelper.kt` |
 | `backup-settings-open` | Backup & reset page (restored upstream entinyGram) | `BackupSettingsActivity.kt` |
 | `database-backup-open` | Database Backup (DB sync, vault, automatic backups, Export `.sqlite`/`.sqlite.gz`/`.json`, unified Restore from file) | `DatabaseBackupSettingsActivity.kt` |

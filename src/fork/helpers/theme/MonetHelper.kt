@@ -370,9 +370,9 @@ object MonetHelper {
                 resolvedColor = ColorUtils.setAlphaComponent(resolvedColor, alphaPercent * 255 / 100)
             }
             if (key != null && key in LINK_TEXT_KEYS && working.startsWith("a") && isAccentPaletteNeutral()) {
-                return makeChromaticLink(resolvedColor)
+                return MonetColorPaletteOverrides.applyOverride(key, makeChromaticLink(resolvedColor))
             }
-            return resolvedColor
+            return MonetColorPaletteOverrides.applyOverride(key, resolvedColor)
         } catch (e: Exception) {
             FileLog.e("Error loading color $color", e)
             return 0

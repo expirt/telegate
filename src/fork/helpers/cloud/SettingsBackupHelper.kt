@@ -44,6 +44,7 @@ object SettingsBackupHelper {
         "telegator_true_online",
         "telegator_immutable_chats",
         "telegator_db_sync",
+        "telegator_color_overrides",
         "contact_custom_emojis",
         "inu_local_names",
         "inu_local_reactions",

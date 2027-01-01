@@ -99,6 +99,14 @@ class Material3SettingsActivity : SettingsPageActivity() {
                     monetStyleLabel(InuConfig.MONET_STYLE.value),
                 )
             )
+            items.add(
+                UItem.asButton(
+                    BUTTON_COLOR_PALETTE_STUDIO,
+                    R.drawable.msg_theme,
+                    "Color palette studio",
+                    "Live",
+                )
+            )
             items.add(UItem.asShadow(null))
         }
 
@@ -175,6 +183,8 @@ class Material3SettingsActivity : SettingsPageActivity() {
                 designHeader?.setState("Design system", if (exp) "Expressive 3" else "Material Design 3", designExpanded, animate = true)
                 listView.adapter.update(true)
             }
+
+            BUTTON_COLOR_PALETTE_STUDIO -> presentFragment(ColorPaletteStudioActivity())
 
             CHECK_DESIGN_M3, CHECK_DESIGN_EXPRESSIVE -> {
                 val wantExpressive = item.id == CHECK_DESIGN_EXPRESSIVE
@@ -349,6 +359,7 @@ class Material3SettingsActivity : SettingsPageActivity() {
         private val CHECK_DESIGN_EXPRESSIVE = InuUtils.generateId()
         private val BUTTON_MONET_THEME = InuUtils.generateId()
         private val BUTTON_MONET_STYLE = InuUtils.generateId()
+        private val BUTTON_COLOR_PALETTE_STUDIO = InuUtils.generateId()
         private val ROW_MONET_PRESETS_HEADER = InuUtils.generateId()
         private val ROW_MONET_PRESETS_STRIP = InuUtils.generateId()
         private val SECTION_MATERIAL3 = InuUtils.generateId()
