@@ -72,11 +72,7 @@ class ColorPaletteStudioActivity : SettingsPageActivity() {
 
     private fun hexLabel(color: Int): String = String.format(Locale.US, "#%06X", color and 0xFFFFFF)
 
-    private fun headerSubtitle(el: Element): String {
-        val ov = MonetColorPaletteOverrides.get(el.id)
-        val eff = effectiveColor(el.id)
-        return if (ov.isModified) "${hexLabel(eff)} · D${ov.dimPercent}% · O${ov.alphaPercent}%" else hexLabel(eff)
-    }
+    private fun headerSubtitle(el: Element): String = ""
 
     override fun fillItems(items: ArrayList<UItem>, adapter: UniversalAdapter) {
         val ctx = context ?: return
@@ -112,6 +108,8 @@ class ColorPaletteStudioActivity : SettingsPageActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(16f), dp(6f), dp(16f), dp(8f))
+            isClickable = false
+            isFocusable = false
         }.also { tabBarView = it }
         bar.removeAllViews()
         val accent = getThemedColor(Theme.key_featuredStickers_addButton)
@@ -122,6 +120,7 @@ class ColorPaletteStudioActivity : SettingsPageActivity() {
             val selected = tab == activeTab
             val pill = TextView(ctx).apply {
                 text = tab.label
+                tag = tab
                 setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f)
                 typeface = if (selected) AndroidUtilities.bold() else null
                 setTextColor(if (selected) accent else textSub)
@@ -129,20 +128,22 @@ class ColorPaletteStudioActivity : SettingsPageActivity() {
                 setPadding(dp(16f), dp(8f), dp(16f), dp(8f))
                 background = if (selected) roundedBg(chipBg, 999f) else null
                 isClickable = true
-                setOnClickListener {
-                    if (activeTab != tab) {
-                        activeTab = tab
-                        refreshLivePreviewOnly()
-                        getOrCreateTabBar(ctx)
-                        listView?.adapter?.update(true)
-                    }
-                }
+                isFocusable = false
+                setOnClickListener { switchTab(ctx, tab) }
             }
             bar.addView(pill, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 rightMargin = dp(8f)
             })
         }
         return bar
+    }
+
+    private fun switchTab(ctx: Context, tab: Tab) {
+        if (activeTab == tab) return
+        activeTab = tab
+        refreshLivePreviewOnly()
+        getOrCreateTabBar(ctx)
+        listView?.adapter?.update(true)
     }
 
     private fun getOrCreatePreview(ctx: Context): View {
@@ -614,6 +615,19 @@ class ColorPaletteStudioActivity : SettingsPageActivity() {
 
     override fun onClick(item: UItem, view: View, position: Int, x: Float, y: Float) {
         when (item.id) {
+            ROW_TABS -> {
+                val bar = tabBarView ?: return
+                val ctx = context ?: return
+                val localX = x - bar.left
+                for (i in 0 until bar.childCount) {
+                    val child = bar.getChildAt(i)
+                    if (localX >= child.left && localX <= child.right) {
+                        val tab = child.tag as? Tab ?: continue
+                        switchTab(ctx, tab)
+                        return
+                    }
+                }
+            }
             BUTTON_APPLY_LIVE -> {
                 MonetHelper.onStyleChanged()
                 BulletinFactory.of(this).createSimpleBulletin(R.raw.done, "Applied palette live").show()
