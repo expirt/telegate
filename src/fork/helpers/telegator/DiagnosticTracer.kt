@@ -178,7 +178,13 @@ object DiagnosticTracer : NotificationCenter.NotificationCenterDelegate {
                     else -> "reloadInterface"
                 }
                 val themeName = Theme.getActiveTheme()?.name ?: "null"
-                FileLog.d("$TAG [THEME] $label active=$themeName night=${Theme.isCurrentThemeNight()} monet=${InuConfig.MONET_STYLE.value}")
+                val wBg = desu.inugram.helpers.theme.MonetColorPaletteOverrides.hex(Theme.getColor(Theme.key_windowBackgroundWhite))
+                val bar = desu.inugram.helpers.theme.MonetColorPaletteOverrides.hex(Theme.getColor(Theme.key_actionBarDefault))
+                val outB = desu.inugram.helpers.theme.MonetColorPaletteOverrides.hex(Theme.getColor(Theme.key_chat_outBubble))
+                val inB = desu.inugram.helpers.theme.MonetColorPaletteOverrides.hex(Theme.getColor(Theme.key_chat_inBubble))
+                val outT = desu.inugram.helpers.theme.MonetColorPaletteOverrides.hex(Theme.getColor(Theme.key_chat_outTimeText))
+                val inT = desu.inugram.helpers.theme.MonetColorPaletteOverrides.hex(Theme.getColor(Theme.key_chat_inTimeText))
+                FileLog.d("$TAG [THEME] $label active=$themeName night=${Theme.isCurrentThemeNight()} monet=${InuConfig.MONET_STYLE.value} wBg=$wBg bar=$bar outB=$outB inB=$inB outT=$outT inT=$inT")
             }
             NotificationCenter.mainUserInfoChanged -> {
                 FileLog.d("$TAG [USER] mainUserInfoChanged acc=$account ghost=${GhostHelper.isGhostActive()}")

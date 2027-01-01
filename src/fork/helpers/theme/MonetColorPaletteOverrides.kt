@@ -2,12 +2,14 @@ package desu.inugram.helpers.theme
 
 import android.content.Context
 import android.graphics.Color
+import android.util.Log
 import android.util.SparseIntArray
 import androidx.core.graphics.ColorUtils
 import org.telegram.messenger.ApplicationLoader
 import org.telegram.messenger.FileLog
 import org.telegram.messenger.NotificationCenter
 import org.telegram.ui.ActionBar.Theme
+import java.util.Locale
 
 /**
  * Per-element custom color, dimming (0% = template color -> 100% = pure AMOLED #000000),
@@ -17,6 +19,16 @@ import org.telegram.ui.ActionBar.Theme
  */
 object MonetColorPaletteOverrides {
     private const val PREFS_NAME = "telegator_color_overrides"
+    private const val TRACE_TAG = "ThemeTrace"
+
+    @JvmStatic
+    fun trace(msg: String) {
+        Log.e(TRACE_TAG, msg)
+        FileLog.e("$TRACE_TAG: $msg")
+    }
+
+    @JvmStatic
+    fun hex(c: Int): String = String.format(Locale.US, "#%08X", c)
 
     enum class Tab(val label: String) {
         MAIN("Main UI"),
@@ -214,6 +226,9 @@ object MonetColorPaletteOverrides {
             }
             hasAny = any
             loaded = true
+            val modified = cache.entries.filter { it.value.isModified }
+                .joinToString(", ") { "${it.key}(c=${hex(it.value.color)},d=${it.value.dimPercent},a=${it.value.alphaPercent})" }
+            trace("loaded overrides count=${cache.count { it.value.isModified }} [$modified]")
         }
     }
 
@@ -238,6 +253,7 @@ object MonetColorPaletteOverrides {
             .putInt("${id}_dim", dim)
             .putInt("${id}_alpha", alpha)
             .apply()
+        trace("set id=$id color=${hex(color)} dim=$dim alpha=$alpha hasAny=$hasAny")
     }
 
     @JvmStatic
@@ -260,6 +276,7 @@ object MonetColorPaletteOverrides {
             templateSnapshot.clear()
         }
         prefs().edit().clear().apply()
+        trace("resetAll cleared all overrides")
     }
 
     /**
@@ -270,6 +287,9 @@ object MonetColorPaletteOverrides {
     @JvmStatic
     fun applyToActiveTheme(notify: Boolean = true): Boolean {
         ensureLoaded()
+        val active = Theme.getActiveTheme()
+        val isNight = Theme.isCurrentThemeNight()
+        trace("applyToActiveTheme START notify=$notify hasAny=$hasAny theme=${active?.name} isNight=$isNight")
         if (!hasAny) {
             templateSnapshot.clear()
             return false
@@ -278,6 +298,7 @@ object MonetColorPaletteOverrides {
         synchronized(cache) {
             for (el in ELEMENTS) {
                 val ov = cache[el.id] ?: continue
+                if (!ov.isModified && el.keyIds.all { templateSnapshot.indexOfKey(it) < 0 }) continue
                 for (keyId in el.keyIds) {
                     val curColor = Theme.getColor(keyId)
                     if (templateSnapshot.indexOfKey(keyId) < 0) {
@@ -287,24 +308,26 @@ object MonetColorPaletteOverrides {
                     val nextColor = if (ov.isModified) resolveWithOverride(baseColor, ov) else baseColor
                     if (nextColor != curColor) {
                         Theme.setColor(keyId, nextColor, false)
+                        val after = Theme.getColor(keyId)
+                        trace("  SET ${el.id} key=$keyId cur=${hex(curColor)} base=${hex(baseColor)} next=${hex(nextColor)} after=${hex(after)} match=${after == nextColor}")
                         changed++
+                    } else {
+                        trace("  SAME ${el.id} key=$keyId val=${hex(curColor)} (dim=${ov.dimPercent} alp=${ov.alphaPercent})")
                     }
                 }
             }
         }
         runCatching { Theme.refreshThemeColors() }
+            .onFailure { trace("refreshThemeColors FAILED: ${it.message}") }
         if (notify) {
             runCatching {
-                val active = Theme.getActiveTheme()
-                val isNight = Theme.isCurrentThemeNight()
-                // Exact contract in Telegram LaunchActivity.didReceivedNotification:
-                // didSetNewTheme(Boolean isNight, Boolean checkNavigationBarColor)
                 NotificationCenter.getGlobalInstance().postNotificationName(
                     NotificationCenter.didSetNewTheme, isNight, true
                 )
-            }.onFailure { FileLog.e("MonetColorPaletteOverrides: notify failed", it) }
+                trace("posted didSetNewTheme(isNight=$isNight, checkNav=true)")
+            }.onFailure { trace("notify FAILED: ${it.javaClass.simpleName}: ${it.message}") }
         }
-        FileLog.d("MonetColorPaletteOverrides: applyToActiveTheme changed=$changed notify=$notify")
+        trace("applyToActiveTheme DONE changed=$changed notify=$notify")
         return changed > 0
     }
 
@@ -313,6 +336,7 @@ object MonetColorPaletteOverrides {
         synchronized(cache) {
             templateSnapshot.clear()
         }
+        trace("clearSnapshot")
     }
 
     @JvmStatic
@@ -337,6 +361,8 @@ object MonetColorPaletteOverrides {
         val el = keyToElement[key] ?: return resolvedColor
         val ov = synchronized(cache) { cache[el.id] } ?: return resolvedColor
         if (!ov.isModified) return resolvedColor
-        return resolveWithOverride(resolvedColor, ov)
+        val out = resolveWithOverride(resolvedColor, ov)
+        trace("getColor override key=$key el=${el.id} in=${hex(resolvedColor)} out=${hex(out)}")
+        return out
     }
 }

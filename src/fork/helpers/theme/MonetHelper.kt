@@ -557,6 +557,8 @@ object MonetHelper {
 
     @JvmStatic
     fun onStyleChanged() {
+        val caller = Throwable().stackTrace.getOrNull(1)?.let { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" } ?: "?"
+        MonetColorPaletteOverrides.trace("MonetHelper.onStyleChanged() caller=$caller active=${Theme.getActiveTheme()?.name} isMonet=${Theme.getActiveTheme()?.inu_isMonet()}")
         clearThemeColorCaches()
         if (Theme.getActiveTheme()?.inu_isMonet() == true) reapplyActiveTheme()
     }
@@ -683,6 +685,7 @@ object MonetHelper {
         if (!LaunchActivity.isResumed || DialogsActivity.switchingTheme) return false
 
         val isNight: Boolean = Theme.isCurrentThemeNight()
+        MonetColorPaletteOverrides.trace("MonetHelper.reapplyActiveTheme theme=${activeTheme.name} isNight=$isNight")
         MonetColorPaletteOverrides.clearSnapshot()
         Theme.applyTheme(activeTheme, isNight)
         MonetColorPaletteOverrides.applyToActiveTheme(notify = false)
