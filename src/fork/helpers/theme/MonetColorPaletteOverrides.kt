@@ -64,8 +64,8 @@ object MonetColorPaletteOverrides {
         ),
         Element(
             "bottom_bar", Tab.MAIN, "Bottom / Nav bar",
-            setOf("glass_targetMainBottomPanel"),
-            intArrayOf(Theme.key_glass_targetMainBottomPanel),
+            setOf("glass_targetMainBottomTabs", "actionBarDefault"),
+            intArrayOf(Theme.key_actionBarDefault),
             Theme.key_actionBarDefault,
         ),
         Element(
@@ -84,8 +84,8 @@ object MonetColorPaletteOverrides {
         ),
         Element(
             "out_bubble", Tab.CHATS, "Outgoing bubble",
-            setOf("chat_outBubble", "chat_outBubbleSelected", "chat_outBubbleGradient"),
-            intArrayOf(Theme.key_chat_outBubble, Theme.key_chat_outBubbleSelected, Theme.key_chat_outBubbleGradient),
+            setOf("chat_outBubble", "chat_outBubbleSelected"),
+            intArrayOf(Theme.key_chat_outBubble, Theme.key_chat_outBubbleSelected),
             Theme.key_chat_outBubble,
         ),
         Element(
