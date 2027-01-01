@@ -42,6 +42,12 @@ object ChatDropFilesHelper {
     private val overlays = WeakHashMap<View, View>()
     private val pendingHide = WeakHashMap<View, Runnable>()
     private val childTargets = WeakHashMap<View, List<View>>()
+    private var lastLocLogAt = 0L
+
+    private fun trace(msg: String) {
+        Log.e(TAG, msg)
+        FileLog.e("$TAG: $msg")
+    }
 
     @JvmStatic
     fun onFragmentResume(fragment: BaseFragment) {
@@ -92,11 +98,11 @@ object ChatDropFilesHelper {
         val receiveMimeTypes = arrayOf("image/*", "video/*", "audio/*", "application/*", "text/*")
         for (et in editTexts) {
             runCatching {
-                ViewCompat.setOnReceiveContentListener(et, receiveMimeTypes) { _, payload ->
+                ViewCompat.setOnReceiveContentListener(et, receiveMimeTypes) { v, payload ->
                     val clip = payload.clip
                     val uris = if (clip != null) extractUris(clip) else emptyList()
+                    trace("onReceiveContent v=${v.javaClass.simpleName} src=${payload.source} items=${clip?.itemCount ?: 0} uris=${uris.size} desc=${describeClip(clip)}")
                     if (uris.isNotEmpty()) {
-                        Log.i(TAG, "onReceiveContent intercepted uris=${uris.size} dialog=${chat.dialogId}")
                         sendDroppedUris(chat, uris)
                         null
                     } else {
@@ -104,9 +110,10 @@ object ChatDropFilesHelper {
                     }
                 }
             }.onFailure { t ->
-                Log.w(TAG, "setOnReceiveContentListener failed: ${t.message}")
+                trace("setOnReceiveContentListener FAILED: ${t.message}")
             }
         }
+        trace("attached listeners=${list.size} editTexts=${editTexts.size} dialog=${chat.dialogId}")
         childTargets[decor] = list
     }
 
@@ -230,12 +237,25 @@ object ChatDropFilesHelper {
         return desc.mimeTypeCount > 0
     }
 
+    private fun describeClip(clip: ClipData?): String {
+        if (clip == null) return "null"
+        val desc = clip.description
+        val mimes = if (desc != null) (0 until desc.mimeTypeCount).map { desc.getMimeType(it) }.joinToString(",") else "none"
+        val items = (0 until clip.itemCount).joinToString(" | ") { i ->
+            val it = clip.getItemAt(i)
+            "uri=${it?.uri} text=${it?.text?.toString()?.take(40)} intent=${it?.intent?.action}"
+        }
+        return "mimes=[$mimes] count=${clip.itemCount} [$items]"
+    }
+
     private fun handleDrag(chat: ChatActivity, decor: View, source: View, event: DragEvent, forceOverInput: Boolean): Boolean {
         return when (event.action) {
             DragEvent.ACTION_DRAG_STARTED -> {
                 val accept = isFileDrag(event)
                 if (!forceOverInput) {
-                    Log.i(TAG, "ACTION_DRAG_STARTED accept=$accept")
+                    val desc = event.clipDescription
+                    val mimes = if (desc != null) (0 until desc.mimeTypeCount).map { desc.getMimeType(it) }.joinToString(",") else "none"
+                    trace("ACTION_DRAG_STARTED accept=$accept mimes=[$mimes] dialog=${chat.dialogId}")
                     if (accept) attachInputBarListeners(chat, decor)
                 }
                 accept
@@ -243,21 +263,30 @@ object ChatDropFilesHelper {
             DragEvent.ACTION_DRAG_ENTERED -> {
                 cancelPendingHide(decor)
                 val over = isOverInputBar(chat, decor, source, event, forceOverInput)
+                trace("ACTION_DRAG_ENTERED src=${source.javaClass.simpleName} over=$over force=$forceOverInput xy=(${event.x.toInt()},${event.y.toInt()})")
                 showOrUpdateGlow(chat, decor, highlighted = over)
                 true
             }
             DragEvent.ACTION_DRAG_LOCATION -> {
                 cancelPendingHide(decor)
                 val over = isOverInputBar(chat, decor, source, event, forceOverInput)
+                val now = System.currentTimeMillis()
+                if (now - lastLocLogAt >= 250L) {
+                    lastLocLogAt = now
+                    val r = inputBarBounds(chat, decor)
+                    trace("ACTION_DRAG_LOCATION src=${source.javaClass.simpleName} over=$over xy=(${event.x.toInt()},${event.y.toInt()}) bar=$r")
+                }
                 showOrUpdateGlow(chat, decor, highlighted = over)
                 true
             }
             DragEvent.ACTION_DRAG_EXITED -> {
+                trace("ACTION_DRAG_EXITED src=${source.javaClass.simpleName} force=$forceOverInput")
                 // Delay briefly so transitioning between decorView and child EditText never flickers/hides the glow.
                 scheduleHideOverlay(decor)
                 true
             }
             DragEvent.ACTION_DRAG_ENDED -> {
+                trace("ACTION_DRAG_ENDED src=${source.javaClass.simpleName} result=${event.result}")
                 cancelPendingHide(decor)
                 hideOverlay(decor)
                 true
@@ -266,13 +295,15 @@ object ChatDropFilesHelper {
                 cancelPendingHide(decor)
                 val overInput = isOverInputBar(chat, decor, source, event, forceOverInput)
                 hideOverlay(decor)
-                val clip = event.clipData ?: return false
-                val uris = extractUris(clip)
-                Log.i(TAG, "ACTION_DROP src=${source.javaClass.simpleName} overInput=$overInput uris=${uris.size} dialog=${chat.dialogId}")
+                val clip = event.clipData
+                val uris = if (clip != null) extractUris(clip) else emptyList()
+                trace("ACTION_DROP src=${source.javaClass.simpleName} over=$overInput force=$forceOverInput uris=${uris.size} ${describeClip(clip)}")
                 if (!overInput || uris.isEmpty()) return false
                 val activity = chat.parentActivity ?: return false
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                     runCatching { activity.requestDragAndDropPermissions(event) }
+                        .onFailure { trace("requestDragAndDropPermissions FAILED: ${it.message}") }
+                        .onSuccess { trace("requestDragAndDropPermissions ok=$it") }
                 }
                 sendDroppedUris(chat, uris)
                 true
@@ -400,7 +431,11 @@ object ChatDropFilesHelper {
             val copied = copyUriToCache(activity, uri, idx)
             if (copied != null) paths.add(copied.absolutePath)
         }
-        if (paths.isEmpty()) return
+        if (paths.isEmpty()) {
+            trace("sendDroppedUris ABORT: paths is empty (all copyUriToCache failed) uris=$uris")
+            return
+        }
+        trace("sendDroppedUris SENDING count=${paths.size} paths=$paths dialog=$dialogId")
         try {
             val instance = org.telegram.messenger.AccountInstance.getInstance(account)
             SendMessagesHelper.prepareSendingDocuments(
@@ -433,6 +468,7 @@ object ChatDropFilesHelper {
                 false,
             )
         } catch (t: Throwable) {
+            trace("sendDroppedUris FAILED: ${t.javaClass.simpleName}: ${t.message}")
             FileLog.e("ChatDropFilesHelper: sendDroppedUris failed", t)
         }
     }
@@ -442,12 +478,18 @@ object ChatDropFilesHelper {
             val name = queryDisplayName(context, uri) ?: "dropped_${System.currentTimeMillis()}_$index"
             val safeName = name.replace(Regex("[/\\\\:*?\"<>|]"), "_")
             val dest = File(context.cacheDir, "drop_$safeName")
-            context.contentResolver.openInputStream(uri)?.use { input ->
+            val stream = context.contentResolver.openInputStream(uri)
+            if (stream == null) {
+                trace("copyUriToCache NULL stream for $uri")
+                return null
+            }
+            stream.use { input ->
                 dest.outputStream().use { out -> input.copyTo(out) }
-            } ?: return null
+            }
+            trace("copyUriToCache ok=${dest.name} bytes=${dest.length()} uri=$uri")
             if (dest.isFile && dest.length() > 0L) dest else null
         } catch (t: Throwable) {
-            FileLog.w("ChatDropFilesHelper: copy failed for $uri: ${t.message}")
+            trace("copyUriToCache FAILED for $uri: ${t.javaClass.simpleName}: ${t.message}")
             null
         }
     }
