@@ -3,7 +3,6 @@ package desu.inugram.ui.settings
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.LayerDrawable
 import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
@@ -123,7 +122,7 @@ class ColorPaletteStudioActivity : SettingsPageActivity() {
             minimumHeight = dp(170f)
         }
         populatePreviewCard(ctx, card)
-        wrapper.addView(card, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
+        wrapper.addView(card, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         livePreviewCard = card
         return wrapper
     }
@@ -327,7 +326,7 @@ class ColorPaletteStudioActivity : SettingsPageActivity() {
                 col.addView(inner, LinearLayout.LayoutParams(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
             }
         }
-        card.addView(col, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
+        card.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
 
     private fun mockDialogRow(
@@ -536,7 +535,7 @@ class ColorPaletteStudioActivity : SettingsPageActivity() {
             })
         }
 
-        outer.addView(card, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
+        outer.addView(card, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         return outer
     }
 
