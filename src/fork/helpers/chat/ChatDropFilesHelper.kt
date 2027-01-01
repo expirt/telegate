@@ -427,15 +427,21 @@ object ChatDropFilesHelper {
         val account = chat.currentAccount
         val dialogId = chat.dialogId
         val paths = ArrayList<String>(uris.size)
+        val directUris = ArrayList<Uri>()
         for ((idx, uri) in uris.withIndex()) {
             val copied = copyUriToCache(activity, uri, idx)
-            if (copied != null) paths.add(copied.absolutePath)
+            if (copied != null && !org.telegram.messenger.AndroidUtilities.isInternalUri(Uri.fromFile(copied))) {
+                paths.add(copied.absolutePath)
+            } else {
+                trace("copyUriToCache fallback to direct uri=$uri copied=$copied")
+                directUris.add(uri)
+            }
         }
-        if (paths.isEmpty()) {
-            trace("sendDroppedUris ABORT: paths is empty (all copyUriToCache failed) uris=$uris")
+        if (paths.isEmpty() && directUris.isEmpty()) {
+            trace("sendDroppedUris ABORT: no valid paths or uris for $uris")
             return
         }
-        trace("sendDroppedUris SENDING count=${paths.size} paths=$paths dialog=$dialogId")
+        trace("sendDroppedUris SENDING paths=${paths.size} directUris=${directUris.size} dialog=$dialogId")
         try {
             val instance = org.telegram.messenger.AccountInstance.getInstance(account)
             for (path in paths) {
@@ -463,18 +469,52 @@ object ChatDropFilesHelper {
                     false,
                 )
             }
-            trace("prepareSendingDocument DISPATCHED count=${paths.size}")
+            for (uri in directUris) {
+                val mime = runCatching { activity.contentResolver.getType(uri) }.getOrNull()
+                    ?: "application/octet-stream"
+                trace("prepareSendingDocument directUri=$uri mime=$mime dialog=$dialogId")
+                SendMessagesHelper.prepareSendingDocument(
+                    instance,
+                    null,
+                    null,
+                    uri,
+                    null,
+                    mime,
+                    dialogId,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    true,
+                    0,
+                    null,
+                    null,
+                    false,
+                )
+            }
+            trace("prepareSendingDocument DISPATCHED paths=${paths.size} directUris=${directUris.size}")
         } catch (t: Throwable) {
             trace("sendDroppedUris FAILED: ${t.javaClass.simpleName}: ${t.message}")
             FileLog.e("ChatDropFilesHelper: sendDroppedUris failed", t)
         }
     }
 
+    private fun resolveExternalDropCacheDir(context: Context): File {
+        val ext = context.externalCacheDir ?: org.telegram.messenger.AndroidUtilities.getCacheDir()
+        if (ext != null && !org.telegram.messenger.AndroidUtilities.isInternalUri(Uri.fromFile(ext))) {
+            val dir = File(ext, "dropped_files")
+            if (dir.isDirectory || dir.mkdirs()) return dir
+            return ext
+        }
+        return context.cacheDir
+    }
+
     private fun copyUriToCache(context: Context, uri: Uri, index: Int): File? {
         return try {
             val name = queryDisplayName(context, uri) ?: "dropped_${System.currentTimeMillis()}_$index"
             val safeName = name.replace(Regex("[/\\\\:*?\"<>|]"), "_")
-            val dest = File(context.cacheDir, "drop_$safeName")
+            val dest = File(resolveExternalDropCacheDir(context), safeName)
             val stream = context.contentResolver.openInputStream(uri)
             if (stream == null) {
                 trace("copyUriToCache NULL stream for $uri")
@@ -483,7 +523,7 @@ object ChatDropFilesHelper {
             stream.use { input ->
                 dest.outputStream().use { out -> input.copyTo(out) }
             }
-            trace("copyUriToCache ok=${dest.name} bytes=${dest.length()} uri=$uri")
+            trace("copyUriToCache ok=${dest.absolutePath} bytes=${dest.length()} uri=$uri")
             if (dest.isFile && dest.length() > 0L) dest else null
         } catch (t: Throwable) {
             trace("copyUriToCache FAILED for $uri: ${t.javaClass.simpleName}: ${t.message}")
