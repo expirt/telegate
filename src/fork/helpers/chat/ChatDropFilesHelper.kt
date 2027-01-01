@@ -80,17 +80,22 @@ object ChatDropFilesHelper {
                 handleDrag(chat, decor, v, event, forceOverInput = true)
             }
         }
+        val receiveMimeTypes = arrayOf("image/*", "video/*", "audio/*", "application/*", "text/*")
         for (et in editTexts) {
-            ViewCompat.setOnReceiveContentListener(et, arrayOf("*/*")) { _, payload ->
-                val clip = payload.clip
-                val uris = if (clip != null) extractUris(clip) else emptyList()
-                if (uris.isNotEmpty()) {
-                    Log.i(TAG, "onReceiveContent intercepted uris=${uris.size} dialog=${chat.dialogId}")
-                    sendDroppedUris(chat, uris)
-                    null
-                } else {
-                    payload
+            runCatching {
+                ViewCompat.setOnReceiveContentListener(et, receiveMimeTypes) { _, payload ->
+                    val clip = payload.clip
+                    val uris = if (clip != null) extractUris(clip) else emptyList()
+                    if (uris.isNotEmpty()) {
+                        Log.i(TAG, "onReceiveContent intercepted uris=${uris.size} dialog=${chat.dialogId}")
+                        sendDroppedUris(chat, uris)
+                        null
+                    } else {
+                        payload
+                    }
                 }
+            }.onFailure { t ->
+                Log.w(TAG, "setOnReceiveContentListener failed: ${t.message}")
             }
         }
         childTargets[decor] = list
