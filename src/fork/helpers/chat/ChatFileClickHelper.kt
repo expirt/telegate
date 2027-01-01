@@ -53,6 +53,7 @@ internal object ChatFileClickHelper {
 
     private fun isRecognizedFileName(name: String): Boolean =
         SettingsBackupHelper.handles(name) ||
+            desu.inugram.helpers.archive.ArchivePortableBackup.isT7gFileName(name) ||
             PillFiles.handles(name) ||
             name.endsWith(".inu.js", ignoreCase = true) ||
             FontImportHelper.isFontFileName(name)
@@ -65,14 +66,16 @@ internal object ChatFileClickHelper {
         resolveFile: () -> File?,
     ): Boolean {
         val isSettings = SettingsBackupHelper.handles(name)
+        val isT7g = !isSettings && desu.inugram.helpers.archive.ArchivePortableBackup.isT7gFileName(name)
         val isPill = PillFiles.handles(name)
-        val isPlugin = !isSettings && name.endsWith(".inu.js", ignoreCase = true)
-        val isFont = !isSettings && !isPlugin && FontImportHelper.isFontFileName(name)
-        val isIconPack = !isSettings && !isPlugin && !isFont && IconPackHelper.isIconPackFileName(name)
-        if (!isSettings && !isPlugin && !isFont && !isIconPack && !isPill) return false
+        val isPlugin = !isSettings && !isT7g && name.endsWith(".inu.js", ignoreCase = true)
+        val isFont = !isSettings && !isT7g && !isPlugin && FontImportHelper.isFontFileName(name)
+        val isIconPack = !isSettings && !isT7g && !isPlugin && !isFont && IconPackHelper.isIconPackFileName(name)
+        if (!isSettings && !isT7g && !isPlugin && !isFont && !isIconPack && !isPill) return false
         val file = resolveFile()?.takeIf { it.exists() } ?: return false
         when {
             isSettings -> SettingsBackupHelper.startImportFromFile(fragment, file)
+            isT7g -> desu.inugram.helpers.archive.ArchivePortableBackup.showRestorePromptForFile(fragment, file)
             isPill -> PillFiles.read(fragment, file)
             isIconPack -> IconPackHelper.startImportFromFile(fragment, file)
             // #if PLUGINS

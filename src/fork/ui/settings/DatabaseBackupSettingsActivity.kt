@@ -785,7 +785,7 @@ class DatabaseBackupSettingsActivity : SettingsPageActivity(), NotificationCente
         addSheetHeader(ctx, container, "Export Database?", "Choose a format to save in your Download folder.", textColor, subColor)
         val radios = ArrayList<View>(3)
         val options = listOf(
-            ".sqlite.gz (compressed)" to "Smallest lossless backup with raw media BLOBs",
+            ".t7g (compressed)" to "Telegator backup archive with raw media BLOBs (tap to restore)",
             ".sqlite" to "Uncompressed SQLite with raw media BLOBs",
             ".json" to "Portable text backup (no media BLOBs)",
         )
@@ -808,7 +808,7 @@ class DatabaseBackupSettingsActivity : SettingsPageActivity(), NotificationCente
                     }
                     val res = runCatching {
                         when (formatIdx) {
-                            0 -> ArchivePortableBackup.exportToSqliteCompressed(ctx, account, updater)
+                            0 -> ArchivePortableBackup.exportToT7g(ctx, account, updater)
                             1 -> ArchivePortableBackup.exportToSqlite(ctx, account, updater)
                             else -> ArchivePortableBackup.exportToJson(ctx, account, updater)
                         }

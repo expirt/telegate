@@ -1,6 +1,7 @@
 package desu.inugram.helpers.archive
 
 import android.content.Context
+import android.view.View
 import android.database.sqlite.SQLiteDatabase as AndroidSQLiteDatabase
 import android.net.Uri
 import android.os.Environment
@@ -41,6 +42,12 @@ import java.util.zip.GZIPOutputStream
  * render inline inside normal chats, and strictly deduplicates.
  */
 object ArchivePortableBackup {
+    const val EXT_T7G = ".t7g"
+
+    @JvmStatic
+    fun isT7gFileName(name: String?): Boolean =
+        name != null && name.endsWith(EXT_T7G, ignoreCase = true)
+
     data class ImportResult(
         val deletedAdded: Int,
         val deletedUpdated: Int,
@@ -165,6 +172,42 @@ object ArchivePortableBackup {
         writeSqliteFile(account, outFile, onProgress)
         onProgress?.invoke(100, "Done")
         return outFile
+    }
+
+    fun exportToT7g(context: Context, account: Int, onProgress: ((Int, String) -> Unit)? = null): File {
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+        val tempDb = File(context.cacheDir, "archive-export-$stamp.sqlite")
+        val outFile = File(exportDir(context), "archive-$stamp$EXT_T7G")
+        if (outFile.exists()) outFile.delete()
+        try {
+            writeSqliteFile(account, tempDb) { pct, stage ->
+                onProgress?.invoke((pct * 0.8f).toInt(), stage)
+            }
+            val totalBytes = tempDb.length().coerceAtLeast(1L)
+            var readBytes = 0L
+            onProgress?.invoke(82, "Packing .t7g archive…")
+            FileInputStream(tempDb).use { input ->
+                object : GZIPOutputStream(FileOutputStream(outFile), 65536) {
+                    init {
+                        def.setLevel(Deflater.BEST_COMPRESSION)
+                    }
+                }.use { gz ->
+                    val buf = ByteArray(65536)
+                    var n = input.read(buf)
+                    while (n >= 0) {
+                        gz.write(buf, 0, n)
+                        readBytes += n
+                        val p = 82 + ((readBytes * 17L) / totalBytes).toInt()
+                        onProgress?.invoke(p.coerceAtMost(99), "Packing .t7g archive…")
+                        n = input.read(buf)
+                    }
+                }
+            }
+            onProgress?.invoke(100, "Done")
+            return outFile
+        } finally {
+            runCatching { tempDb.delete() }
+        }
     }
 
     fun exportToSqliteCompressed(context: Context, account: Int, onProgress: ((Int, String) -> Unit)? = null): File {
@@ -314,15 +357,23 @@ object ArchivePortableBackup {
         if (headBytes.size >= 2 && headBytes[0] == 0x1F.toByte() && headBytes[1] == 0x8B.toByte()) {
             val temp = File(file.parentFile ?: File("/data/local/tmp"), "archive-gunzip-${System.currentTimeMillis()}.tmp")
             return try {
-                onProgress?.invoke(12, "Decompressing .sqlite.gz…")
+                onProgress?.invoke(12, "Unpacking archive…")
                 GZIPInputStream(FileInputStream(file), 65536).use { gz ->
                     FileOutputStream(temp).use { out -> gz.copyTo(out, bufferSize = 65536) }
                 }
                 val res = importFromFile(account, temp, replace, onProgress)
-                if (res.formatDetected == ".sqlite") res.copy(formatDetected = ".sqlite.gz") else res
+                val label = if (isT7gFileName(file.name)) ".t7g" else ".sqlite.gz"
+                if (res.formatDetected == ".sqlite") res.copy(formatDetected = label) else res
             } finally {
                 runCatching { temp.delete() }
             }
+        }
+        if (headBytes.size >= 4 && headBytes[0] == 0x50.toByte() && headBytes[1] == 0x4B.toByte() && headBytes[2] == 0x03.toByte() && headBytes[3] == 0x04.toByte()) {
+            onProgress?.invoke(25, "Restoring cloud backup archive…")
+            val r = desu.inugram.helpers.cloud.TelegatorDbSyncHelper.importTakeoutZip(account, file, replace)
+            onProgress?.invoke(100, "Done")
+            val label = if (isT7gFileName(file.name)) ".t7g" else ".zip"
+            return ImportResult(r.deleted, 0, r.skipped, r.edited, 0, label)
         }
         val head = String(headBytes, Charsets.US_ASCII)
         return if (head.startsWith("SQLite format 3")) {
@@ -807,6 +858,252 @@ object ArchivePortableBackup {
             check(st.step() == 1) { "Database is busy" }
         } finally {
             st.dispose()
+        }
+    }
+
+    @JvmStatic
+    fun showRestorePromptForFile(fragment: org.telegram.ui.ActionBar.BaseFragment, file: File) {
+        val ctx = fragment.context ?: fragment.parentActivity ?: return
+        val account = fragment.currentAccount
+        val accent = org.telegram.ui.ActionBar.Theme.getColor(org.telegram.ui.ActionBar.Theme.key_featuredStickers_addButton, fragment.resourceProvider)
+        val textColor = org.telegram.ui.ActionBar.Theme.getColor(org.telegram.ui.ActionBar.Theme.key_dialogTextBlack, fragment.resourceProvider)
+        val subColor = org.telegram.ui.ActionBar.Theme.getColor(org.telegram.ui.ActionBar.Theme.key_dialogTextGray3, fragment.resourceProvider)
+        val primaryTextColor = if (androidx.core.graphics.ColorUtils.calculateLuminance(accent) > 0.5) 0xFF111111.toInt() else 0xFFFFFFFF.toInt()
+        fun dp(v: Float) = org.telegram.messenger.AndroidUtilities.dp(v)
+        fun rounded(color: Int, r: Float, stroke: Int = 0) = android.graphics.drawable.GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(r).toFloat()
+            if (stroke != 0) setStroke(dp(2f), stroke)
+        }
+        fun setRadio(v: View, checked: Boolean) {
+            if (checked) {
+                val outer = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(android.graphics.Color.TRANSPARENT)
+                    setStroke(dp(2f), accent)
+                }
+                val inner = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(accent)
+                }
+                v.background = android.graphics.drawable.LayerDrawable(arrayOf(outer, inner)).apply {
+                    setLayerInset(1, dp(5.5f), dp(5.5f), dp(5.5f), dp(5.5f))
+                }
+            } else {
+                v.background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(android.graphics.Color.TRANSPARENT)
+                    setStroke(dp(2f), subColor)
+                }
+            }
+        }
+
+        var replaceSelected = true
+        val sheet = org.telegram.ui.ActionBar.BottomSheet(ctx, false, fragment.resourceProvider)
+        val container = android.widget.LinearLayout(ctx).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER_HORIZONTAL
+            setPadding(dp(22f), dp(18f), dp(22f), dp(14f))
+        }
+        container.addView(android.widget.TextView(ctx).apply {
+            text = "Restore Database?"
+            setTextColor(textColor)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 20f)
+            typeface = org.telegram.messenger.AndroidUtilities.bold()
+            gravity = android.view.Gravity.CENTER
+        })
+        container.addView(android.widget.TextView(ctx).apply {
+            text = file.name
+            setTextColor(subColor)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 13f)
+            gravity = android.view.Gravity.CENTER
+            setPadding(dp(8f), dp(6f), dp(8f), dp(14f))
+        })
+
+        fun makeRow(label: String, subtitle: String, checked: Boolean, onTap: () -> Unit): Pair<android.widget.LinearLayout, View> {
+            val row = android.widget.LinearLayout(ctx).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(dp(4f), dp(14f), dp(4f), dp(14f))
+                isClickable = true
+                setOnClickListener { onTap() }
+            }
+            val texts = android.widget.LinearLayout(ctx).apply { orientation = android.widget.LinearLayout.VERTICAL }
+            texts.addView(android.widget.TextView(ctx).apply {
+                text = label
+                setTextColor(textColor)
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 16f)
+            })
+            texts.addView(android.widget.TextView(ctx).apply {
+                text = subtitle
+                setTextColor(subColor)
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 12.5f)
+            })
+            row.addView(texts, android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            val radio = View(ctx)
+            setRadio(radio, checked)
+            row.addView(radio, android.widget.LinearLayout.LayoutParams(dp(22f), dp(22f)))
+            return row to radio
+        }
+
+        lateinit var rReplace: View
+        lateinit var rMerge: View
+        val (row1, v1) = makeRow("Replace existing", "Clears all accounts first, then restores everything", true) {
+            replaceSelected = true
+            setRadio(rReplace, true)
+            setRadio(rMerge, false)
+        }
+        rReplace = v1
+        val (row2, v2) = makeRow("Merge messages", "Keeps existing messages and adds missing ones", false) {
+            replaceSelected = false
+            setRadio(rReplace, false)
+            setRadio(rMerge, true)
+        }
+        rMerge = v2
+        container.addView(row1, android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT))
+        container.addView(row2, android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        container.addView(android.widget.TextView(ctx).apply {
+            text = "Restore"
+            setTextColor(primaryTextColor)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 15.5f)
+            typeface = org.telegram.messenger.AndroidUtilities.bold()
+            gravity = android.view.Gravity.CENTER
+            background = rounded(accent, 14f)
+            setPadding(dp(16f), dp(14f), dp(16f), dp(14f))
+            isClickable = true
+            setOnClickListener {
+                val replace = replaceSelected
+                sheet.dismiss()
+                runRestoreWithProgress(fragment, account, file, replace)
+            }
+        }, android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(16f) })
+
+        container.addView(android.widget.TextView(ctx).apply {
+            text = "No, close window"
+            setTextColor(accent)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 14.5f)
+            typeface = org.telegram.messenger.AndroidUtilities.bold()
+            gravity = android.view.Gravity.CENTER
+            setPadding(dp(16f), dp(16f), dp(16f), dp(8f))
+            isClickable = true
+            setOnClickListener { sheet.dismiss() }
+        }, android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        sheet.setCustomView(container)
+        fragment.showDialog(sheet)
+    }
+
+    private fun isZipFile(file: File): Boolean {
+        return runCatching {
+            file.inputStream().use { ins ->
+                val b = ByteArray(4)
+                ins.read(b) == 4 && b[0] == 0x50.toByte() && b[1] == 0x4B.toByte() && b[2] == 0x03.toByte() && b[3] == 0x04.toByte()
+            }
+        }.getOrDefault(false)
+    }
+
+    private fun runRestoreWithProgress(
+        fragment: org.telegram.ui.ActionBar.BaseFragment,
+        account: Int,
+        file: File,
+        replace: Boolean,
+    ) {
+        val ctx = fragment.context ?: fragment.parentActivity ?: return
+        val accent = org.telegram.ui.ActionBar.Theme.getColor(org.telegram.ui.ActionBar.Theme.key_featuredStickers_addButton, fragment.resourceProvider)
+        val textColor = org.telegram.ui.ActionBar.Theme.getColor(org.telegram.ui.ActionBar.Theme.key_dialogTextBlack, fragment.resourceProvider)
+        val subColor = org.telegram.ui.ActionBar.Theme.getColor(org.telegram.ui.ActionBar.Theme.key_dialogTextGray3, fragment.resourceProvider)
+        fun dp(v: Float) = org.telegram.messenger.AndroidUtilities.dp(v)
+        fun rounded(color: Int, r: Float) = android.graphics.drawable.GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(r).toFloat()
+        }
+        val progSheet = org.telegram.ui.ActionBar.BottomSheet(ctx, false, fragment.resourceProvider)
+        progSheet.setCancelable(false)
+        progSheet.setCanceledOnTouchOutside(false)
+        val container = android.widget.LinearLayout(ctx).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER_HORIZONTAL
+            setPadding(dp(24f), dp(22f), dp(24f), dp(26f))
+        }
+        container.addView(android.widget.TextView(ctx).apply {
+            text = if (replace) "Replacing Database…" else "Merging Database…"
+            setTextColor(textColor)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 19f)
+            typeface = org.telegram.messenger.AndroidUtilities.bold()
+            gravity = android.view.Gravity.CENTER
+        })
+        val stageView = android.widget.TextView(ctx).apply {
+            text = "Reading ${file.name}…"
+            setTextColor(subColor)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 13.5f)
+            gravity = android.view.Gravity.CENTER
+            setPadding(0, dp(6f), 0, dp(16f))
+        }
+        container.addView(stageView)
+        val track = android.widget.FrameLayout(ctx).apply {
+            background = rounded(androidx.core.graphics.ColorUtils.setAlphaComponent(accent, 42), 999f)
+        }
+        val fill = View(ctx).apply { background = rounded(accent, 999f) }
+        track.addView(fill, android.widget.FrameLayout.LayoutParams(0, dp(10f)))
+        container.addView(track, android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, dp(10f)))
+        val pctView = android.widget.TextView(ctx).apply {
+            text = "0%"
+            setTextColor(accent)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 22f)
+            typeface = org.telegram.messenger.AndroidUtilities.bold()
+            gravity = android.view.Gravity.CENTER
+            setPadding(0, dp(14f), 0, 0)
+        }
+        container.addView(pctView)
+        progSheet.setCustomView(container)
+        fragment.showDialog(progSheet)
+
+        fun updateProgress(pct: Int, stage: String) {
+            org.telegram.messenger.AndroidUtilities.runOnUIThread {
+                val c = pct.coerceIn(0, 100)
+                stageView.text = stage
+                pctView.text = "$c%"
+                val tw = track.width
+                if (tw > 0) {
+                    val lp = fill.layoutParams
+                    lp.width = (tw * c) / 100
+                    fill.layoutParams = lp
+                }
+            }
+        }
+
+        org.telegram.messenger.Utilities.globalQueue.postRunnable {
+            val zip = isZipFile(file)
+            val result = if (zip) {
+                runCatching {
+                    updateProgress(25, "Restoring cloud backup archive…")
+                    val r = desu.inugram.helpers.cloud.TelegatorDbSyncHelper.importTakeoutZip(account, file, replace)
+                    updateProgress(100, "Done")
+                    ImportResult(r.deleted, 0, r.skipped, r.edited, 0, ".t7g")
+                }
+            } else {
+                runCatching {
+                    importFromFile(account, file, replace) { p, s -> updateProgress(p, s) }
+                }
+            }
+            org.telegram.messenger.AndroidUtilities.runOnUIThread {
+                runCatching { progSheet.dismiss() }
+                for (acc in 0 until UserConfig.MAX_ACCOUNT_COUNT) {
+                    if (UserConfig.getInstance(acc).isClientActivated) ArchiveCache.invalidateSlot(acc)
+                }
+                result.onSuccess { info ->
+                    org.telegram.ui.ActionBar.AlertDialog.Builder(ctx, fragment.resourceProvider)
+                        .setTitle("Archive imported")
+                        .setMessage(info.summary())
+                        .setPositiveButton(org.telegram.messenger.LocaleController.getString(org.telegram.messenger.R.string.OK), null)
+                        .show()
+                }.onFailure { e ->
+                    org.telegram.ui.Components.BulletinFactory.of(fragment)
+                        .createErrorBulletin("Import failed: ${e.cause?.message ?: e.message}")
+                        .show()
+                }
+            }
         }
     }
 

@@ -347,7 +347,7 @@ object TelegatorDbSyncHelper {
         if (!silent) showBulletin(fragment, R.raw.info, "Syncing database in background…")
         Utilities.globalQueue.postRunnable {
             val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-            val zipFile = File(AndroidUtilities.getCacheDir(), "telegator-db-sync-$stamp.zip")
+            val zipFile = File(AndroidUtilities.getCacheDir(), "telegator-db-sync-$stamp.t7g")
             val built = runCatching { buildTakeoutZip(zipFile, mediaOptions) }
             if (built.isFailure) {
                 zipFile.delete()
@@ -780,7 +780,7 @@ object TelegatorDbSyncHelper {
                 onDone(false, err ?: "Failed to download database chunks")
                 return@fetchDbChunks
             }
-            val tmp = File(AndroidUtilities.getCacheDir(), "tg-cloud-db-${System.currentTimeMillis()}.zip")
+            val tmp = File(AndroidUtilities.getCacheDir(), "tg-cloud-db-${System.currentTimeMillis()}.t7g")
             Utilities.globalQueue.postRunnable {
                 val ok = runCatching { tmp.writeBytes(Base64.decode(payload, Base64.DEFAULT)) }
                 if (ok.isFailure) {
@@ -836,7 +836,7 @@ object TelegatorDbSyncHelper {
         progress.show()
         Utilities.globalQueue.postRunnable {
             val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-            val zipFile = File(AndroidUtilities.getCacheDir(), "telegator-takeout-$stamp.zip")
+            val zipFile = File(AndroidUtilities.getCacheDir(), "telegator-takeout-$stamp.t7g")
             val outcome = runCatching { buildTakeoutZip(zipFile) }
             if (outcome.isFailure) zipFile.delete()
             AndroidUtilities.runOnUIThread {
@@ -1100,7 +1100,7 @@ object TelegatorDbSyncHelper {
         return delCount to editCount
     }
 
-    private fun importTakeoutZip(account: Int, zipFile: File, replace: Boolean): RestoreResult {
+    internal fun importTakeoutZip(account: Int, zipFile: File, replace: Boolean): RestoreResult {
         val workDir = File(AndroidUtilities.getCacheDir(), "tg-takeout-ex-${System.currentTimeMillis()}").apply { mkdirs() }
         var hasArchiveDb = false
         var hasDelJsonl = false
