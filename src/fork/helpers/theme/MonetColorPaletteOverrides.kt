@@ -64,9 +64,9 @@ object MonetColorPaletteOverrides {
         ),
         Element(
             "cards_bg", Tab.MAIN, "Cards & sections",
-            setOf("dialogBackground", "windowBackgroundWhite", "listSelector"),
-            intArrayOf(Theme.key_dialogBackground, Theme.key_windowBackgroundWhite, Theme.key_listSelector),
-            Theme.key_windowBackgroundWhite,
+            setOf("dialogBackground", "listSelector"),
+            intArrayOf(Theme.key_dialogBackground, Theme.key_listSelector),
+            Theme.key_dialogBackground,
         ),
         Element(
             "top_bar", Tab.MAIN, "Top bar / Header",
@@ -76,8 +76,8 @@ object MonetColorPaletteOverrides {
         ),
         Element(
             "bottom_bar", Tab.MAIN, "Bottom / Nav bar",
-            setOf("glass_targetMainBottomTabs", "actionBarDefault"),
-            intArrayOf(Theme.key_actionBarDefault),
+            setOf("glass_targetMainBottomTabs"),
+            intArrayOf(Theme.key_glass_targetMainTopPanel),
             Theme.key_actionBarDefault,
         ),
         Element(
@@ -284,6 +284,14 @@ object MonetColorPaletteOverrides {
      * theme via `Theme.setColor(keyId, color, false)` + `Theme.refreshThemeColors()`.
      * Works on ALL themes (Monet, Material 3, Expressive 3, Dark, Night, AMOLED).
      */
+    /**
+     * Directly writes every modified Color Palette Studio override into Telegram's live
+     * theme via `Theme.setColor(keyId, color, false)`.
+     *
+     * CRITICAL: Do NOT call `Theme.refreshThemeColors()` AFTER `Theme.setColor(...)`!
+     * Live ThemeTrace proved `Theme.refreshThemeColors()` reloads the `.attheme` file
+     * and wipes `Theme.currentColors` right back to the template colors.
+     */
     @JvmStatic
     fun applyToActiveTheme(notify: Boolean = true): Boolean {
         ensureLoaded()
@@ -311,20 +319,19 @@ object MonetColorPaletteOverrides {
                         val after = Theme.getColor(keyId)
                         trace("  SET ${el.id} key=$keyId cur=${hex(curColor)} base=${hex(baseColor)} next=${hex(nextColor)} after=${hex(after)} match=${after == nextColor}")
                         changed++
-                    } else {
-                        trace("  SAME ${el.id} key=$keyId val=${hex(curColor)} (dim=${ov.dimPercent} alp=${ov.alphaPercent})")
                     }
                 }
             }
         }
-        runCatching { Theme.refreshThemeColors() }
-            .onFailure { trace("refreshThemeColors FAILED: ${it.message}") }
         if (notify) {
             runCatching {
                 NotificationCenter.getGlobalInstance().postNotificationName(
                     NotificationCenter.didSetNewTheme, isNight, true
                 )
-                trace("posted didSetNewTheme(isNight=$isNight, checkNav=true)")
+                NotificationCenter.getGlobalInstance().postNotificationName(
+                    NotificationCenter.reloadInterface
+                )
+                trace("posted didSetNewTheme + reloadInterface (outB=${hex(Theme.getColor(Theme.key_chat_outBubble))}, outT=${hex(Theme.getColor(Theme.key_chat_outTimeText))}, inT=${hex(Theme.getColor(Theme.key_chat_inTimeText))})")
             }.onFailure { trace("notify FAILED: ${it.javaClass.simpleName}: ${it.message}") }
         }
         trace("applyToActiveTheme DONE changed=$changed notify=$notify")
