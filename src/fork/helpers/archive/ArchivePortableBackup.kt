@@ -108,10 +108,13 @@ object ArchivePortableBackup {
         return del to ed
     }
 
-    fun exportToJson(context: Context, account: Int): File {
+    fun exportToJson(context: Context, account: Int, onProgress: ((Int, String) -> Unit)? = null): File {
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
         val outFile = File(exportDir(context), "archive-$stamp.json")
+        onProgress?.invoke(10, "Collecting messages…")
         val (del, ed) = collectRows(account)
+        val total = (del.size + ed.size).coerceAtLeast(1)
+        var done = 0
 
         val deletedArr = JSONArray()
         for (r in del) {
@@ -124,6 +127,8 @@ object ArchivePortableBackup {
                 put("deleted_at", r.deletedAt)
                 put("text", r.text)
             })
+            done++
+            if (done % 500 == 0) onProgress?.invoke(15 + (done * 70 / total), "Exporting deleted ($done / $total)…")
         }
         val editsArr = JSONArray()
         for (r in ed) {
@@ -136,8 +141,11 @@ object ArchivePortableBackup {
                 put("archived_at", r.archivedAt)
                 put("text", r.text)
             })
+            done++
+            if (done % 500 == 0) onProgress?.invoke(15 + (done * 70 / total), "Exporting edits ($done / $total)…")
         }
 
+        onProgress?.invoke(90, "Writing JSON…")
         val root = JSONObject().apply {
             put("format", "telegator-archive")
             put("version", 2)
@@ -146,42 +154,61 @@ object ArchivePortableBackup {
             put("edits", editsArr)
         }
         outFile.writeText(root.toString(2), Charsets.UTF_8)
+        onProgress?.invoke(100, "Done")
         return outFile
     }
 
-    fun exportToSqlite(context: Context, account: Int): File {
+    fun exportToSqlite(context: Context, account: Int, onProgress: ((Int, String) -> Unit)? = null): File {
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
         val outFile = File(exportDir(context), "archive-$stamp.sqlite")
         if (outFile.exists()) outFile.delete()
-        writeSqliteFile(account, outFile)
+        writeSqliteFile(account, outFile, onProgress)
+        onProgress?.invoke(100, "Done")
         return outFile
     }
 
-    fun exportToSqliteCompressed(context: Context, account: Int): File {
+    fun exportToSqliteCompressed(context: Context, account: Int, onProgress: ((Int, String) -> Unit)? = null): File {
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
         val tempDb = File(context.cacheDir, "archive-export-$stamp.sqlite")
         val outFile = File(exportDir(context), "archive-$stamp.sqlite.gz")
         if (outFile.exists()) outFile.delete()
         try {
-            writeSqliteFile(account, tempDb)
+            writeSqliteFile(account, tempDb) { pct, stage ->
+                onProgress?.invoke((pct * 0.8f).toInt(), stage)
+            }
+            val totalBytes = tempDb.length().coerceAtLeast(1L)
+            var readBytes = 0L
+            onProgress?.invoke(82, "Compressing .sqlite.gz…")
             FileInputStream(tempDb).use { input ->
                 object : GZIPOutputStream(FileOutputStream(outFile), 65536) {
                     init {
                         def.setLevel(Deflater.BEST_COMPRESSION)
                     }
                 }.use { gz ->
-                    input.copyTo(gz, bufferSize = 65536)
+                    val buf = ByteArray(65536)
+                    var n = input.read(buf)
+                    while (n >= 0) {
+                        gz.write(buf, 0, n)
+                        readBytes += n
+                        val p = 82 + ((readBytes * 17L) / totalBytes).toInt()
+                        onProgress?.invoke(p.coerceAtMost(99), "Compressing .sqlite.gz…")
+                        n = input.read(buf)
+                    }
                 }
             }
+            onProgress?.invoke(100, "Done")
             return outFile
         } finally {
             runCatching { tempDb.delete() }
         }
     }
 
-    private fun writeSqliteFile(account: Int, outFile: File) {
+    private fun writeSqliteFile(account: Int, outFile: File, onProgress: ((Int, String) -> Unit)? = null) {
         if (outFile.exists()) outFile.delete()
+        onProgress?.invoke(8, "Collecting messages…")
         val (del, ed) = collectRows(account)
+        val total = (del.size + ed.size).coerceAtLeast(1)
+        var done = 0
 
         val db = AndroidSQLiteDatabase.openOrCreateDatabase(outFile, null)
         try {
@@ -217,6 +244,8 @@ object ArchivePortableBackup {
                     val blob = r.rawBlob
                     if (blob != null) delStmt.bindBlob(8, blob) else delStmt.bindNull(8)
                     delStmt.executeInsert()
+                    done++
+                    if (done % 500 == 0) onProgress?.invoke(15 + (done * 70 / total), "Writing deleted ($done / $total)…")
                 }
                 delStmt.close()
 
@@ -234,33 +263,48 @@ object ArchivePortableBackup {
                     edStmt.bindLong(7, r.archivedAt)
                     edStmt.bindString(8, r.text)
                     edStmt.executeInsert()
+                    done++
+                    if (done % 500 == 0) onProgress?.invoke(15 + (done * 70 / total), "Writing edits ($done / $total)…")
                 }
                 edStmt.close()
                 db.setTransactionSuccessful()
             } finally {
                 db.endTransaction()
             }
+            onProgress?.invoke(90, "Compacting database…")
             db.execSQL("VACUUM")
         } finally {
             runCatching { db.close() }
         }
     }
 
-    fun importFromUri(context: Context, account: Int, uri: Uri): ImportResult {
+    fun importFromUri(
+        context: Context,
+        account: Int,
+        uri: Uri,
+        replace: Boolean = false,
+        onProgress: ((Int, String) -> Unit)? = null
+    ): ImportResult {
         val temp = File(context.cacheDir, "archive-import-${System.currentTimeMillis()}.tmp")
         return try {
+            onProgress?.invoke(5, "Reading selected file…")
             val ins = context.contentResolver.openInputStream(uri)
                 ?: throw IllegalStateException("Cannot open selected file")
             ins.use { input ->
                 temp.outputStream().use { out -> input.copyTo(out) }
             }
-            importFromFile(account, temp)
+            importFromFile(account, temp, replace, onProgress)
         } finally {
             runCatching { temp.delete() }
         }
     }
 
-    fun importFromFile(account: Int, file: File): ImportResult {
+    fun importFromFile(
+        account: Int,
+        file: File,
+        replace: Boolean = false,
+        onProgress: ((Int, String) -> Unit)? = null
+    ): ImportResult {
         require(file.isFile && file.length() > 0L) { "File is empty or missing" }
         val headBytes = file.inputStream().use { ins ->
             val buf = ByteArray(16)
@@ -270,10 +314,11 @@ object ArchivePortableBackup {
         if (headBytes.size >= 2 && headBytes[0] == 0x1F.toByte() && headBytes[1] == 0x8B.toByte()) {
             val temp = File(file.parentFile ?: File("/data/local/tmp"), "archive-gunzip-${System.currentTimeMillis()}.tmp")
             return try {
+                onProgress?.invoke(12, "Decompressing .sqlite.gz…")
                 GZIPInputStream(FileInputStream(file), 65536).use { gz ->
                     FileOutputStream(temp).use { out -> gz.copyTo(out, bufferSize = 65536) }
                 }
-                val res = importFromFile(account, temp)
+                val res = importFromFile(account, temp, replace, onProgress)
                 if (res.formatDetected == ".sqlite") res.copy(formatDetected = ".sqlite.gz") else res
             } finally {
                 runCatching { temp.delete() }
@@ -281,9 +326,9 @@ object ArchivePortableBackup {
         }
         val head = String(headBytes, Charsets.US_ASCII)
         return if (head.startsWith("SQLite format 3")) {
-            importFromSqlite(account, file)
+            importFromSqlite(account, file, replace, onProgress)
         } else {
-            importFromJson(account, file.readText(Charsets.UTF_8))
+            importFromJson(account, file.readText(Charsets.UTF_8), replace, onProgress)
         }
     }
 
@@ -308,7 +353,13 @@ object ArchivePortableBackup {
         val text: String
     )
 
-    private fun importFromJson(account: Int, raw: String): ImportResult {
+    private fun importFromJson(
+        account: Int,
+        raw: String,
+        replace: Boolean,
+        onProgress: ((Int, String) -> Unit)?
+    ): ImportResult {
+        onProgress?.invoke(22, "Parsing JSON archive…")
         val trimmed = raw.trim()
         val deletedRows = ArrayList<DeletedRow>()
         val editRows = ArrayList<EditRow>()
@@ -328,7 +379,7 @@ object ArchivePortableBackup {
             obj.optJSONArray("edited_messages")?.let { parseEditJsonArray(it, editRows) }
         }
 
-        return insertDeduplicated(account, deletedRows, editRows, formatLabel)
+        return insertDeduplicated(account, deletedRows, editRows, formatLabel, replace, onProgress)
     }
 
     private fun parseDeletedJsonArray(arr: JSONArray, out: MutableList<DeletedRow>) {
@@ -361,7 +412,13 @@ object ArchivePortableBackup {
         }
     }
 
-    private fun importFromSqlite(account: Int, file: File): ImportResult {
+    private fun importFromSqlite(
+        account: Int,
+        file: File,
+        replace: Boolean,
+        onProgress: ((Int, String) -> Unit)?
+    ): ImportResult {
+        onProgress?.invoke(22, "Reading SQLite archive…")
         val deletedRows = ArrayList<DeletedRow>()
         val editRows = ArrayList<EditRow>()
         val db = AndroidSQLiteDatabase.openDatabase(file.path, null, AndroidSQLiteDatabase.OPEN_READONLY)
@@ -374,11 +431,12 @@ object ArchivePortableBackup {
             if (delTable != null) {
                 readDeletedSqlite(db, delTable, deletedRows)
             }
+            onProgress?.invoke(30, "Reading edited messages…")
             val editTable = listOf("entiny_edits", "EditedMessage", "edited_messages", "edited_message").firstOrNull { it in tables }
             if (editTable != null) {
                 readEditSqlite(db, editTable, editRows)
             }
-            return insertDeduplicated(account, deletedRows, editRows, ".sqlite")
+            return insertDeduplicated(account, deletedRows, editRows, ".sqlite", replace, onProgress)
         } finally {
             runCatching { db.close() }
         }
@@ -454,66 +512,113 @@ object ArchivePortableBackup {
         account: Int,
         deletedRows: List<DeletedRow>,
         editRows: List<EditRow>,
-        formatLabel: String
+        formatLabel: String,
+        replace: Boolean,
+        onProgress: ((Int, String) -> Unit)?
     ): ImportResult {
         var delAdded = 0
         var delUpdated = 0
         var delSkipped = 0
         var editAdded = 0
         var editSkipped = 0
-        val toRestoreInChat = ArrayList<Pair<Long, TLRPC.Message>>()
+        // Map ownerUserId -> list of (dialogId, TLRPC.Message) so EVERY logged-in account gets inline chat restore!
+        val restoreByUid = HashMap<Long, ArrayList<Pair<Long, TLRPC.Message>>>()
         val activeUserId = UserConfig.getInstance(account).getClientUserId()
+        val accountIndexByUid = HashMap<Long, Int>()
+        for (a in 0 until UserConfig.MAX_ACCOUNT_COUNT) {
+            val uc = UserConfig.getInstance(a)
+            if (uc.isClientActivated && uc.clientUserId != 0L) {
+                accountIndexByUid[uc.clientUserId] = a
+            }
+        }
+
+        val delTotal = deletedRows.size.coerceAtLeast(1)
+        val edTotal = editRows.size.coerceAtLeast(1)
 
         ArchiveDatabase.write(account) { archive ->
             val db = archive.db
             val fallbackUid = archive.userId
 
+            if (replace) {
+                onProgress?.invoke(35, "Clearing existing database…")
+                db.executeFast("DELETE FROM entiny_deleted").stepThis().dispose()
+                db.executeFast("DELETE FROM entiny_edits").stepThis().dispose()
+            }
+
+            var delDone = 0
             for (row in deletedRows) {
                 val uid = if (row.ownerUserId != 0L) row.ownerUserId else fallbackUid
                 val blob = row.rawBlob ?: serializeDeletedMessage(uid, row.dialogId, row.msgId, row.fromId, row.date, row.text)
-                val exists = db.executeInt(
-                    "SELECT 1 FROM entiny_deleted WHERE user_id = ? AND dialog_id = ? AND msg_id = ? LIMIT 1",
-                    uid, row.dialogId, row.msgId
-                ) != null
-                if (exists) {
-                    val hasBlob = db.executeInt(
-                        "SELECT 1 FROM entiny_deleted WHERE user_id = ? AND dialog_id = ? AND msg_id = ? AND message IS NOT NULL LIMIT 1",
-                        uid, row.dialogId, row.msgId
-                    ) != null
-                    if (!hasBlob && blob != null) {
-                        db.updateDeletedBlob(uid, row.dialogId, row.msgId, blob)
-                        delUpdated++
-                    } else {
-                        delSkipped++
-                    }
-                } else {
+                if (replace) {
                     db.insertDeleted(uid, row.dialogId, row.msgId, row.fromId, row.date, row.deletedAt, row.text, blob)
                     delAdded++
+                } else {
+                    val exists = db.executeInt(
+                        "SELECT 1 FROM entiny_deleted WHERE user_id = ? AND dialog_id = ? AND msg_id = ? LIMIT 1",
+                        uid, row.dialogId, row.msgId
+                    ) != null
+                    if (exists) {
+                        val hasBlob = db.executeInt(
+                            "SELECT 1 FROM entiny_deleted WHERE user_id = ? AND dialog_id = ? AND msg_id = ? AND message IS NOT NULL LIMIT 1",
+                            uid, row.dialogId, row.msgId
+                        ) != null
+                        if (!hasBlob && blob != null) {
+                            db.updateDeletedBlob(uid, row.dialogId, row.msgId, blob)
+                            delUpdated++
+                        } else {
+                            delSkipped++
+                        }
+                    } else {
+                        db.insertDeleted(uid, row.dialogId, row.msgId, row.fromId, row.date, row.deletedAt, row.text, blob)
+                        delAdded++
+                    }
                 }
-                if (blob != null && (uid == activeUserId || uid == fallbackUid)) {
-                    deserializeMessage(blob)?.let { toRestoreInChat.add(row.dialogId to it) }
+                if (blob != null && (uid in accountIndexByUid || uid == activeUserId || uid == fallbackUid)) {
+                    val targetUid = if (uid in accountIndexByUid) uid else activeUserId
+                    deserializeMessage(blob)?.let {
+                        restoreByUid.getOrPut(targetUid) { ArrayList() }.add(row.dialogId to it)
+                    }
+                }
+                delDone++
+                if (delDone % 400 == 0 || delDone == deletedRows.size) {
+                    onProgress?.invoke(38 + (delDone * 34 / delTotal), "Restoring deleted ($delDone / ${deletedRows.size})…")
                 }
             }
 
+            var edDone = 0
             for (row in editRows) {
                 val uid = if (row.ownerUserId != 0L) row.ownerUserId else fallbackUid
-                val exists = db.executeInt(
-                    "SELECT 1 FROM entiny_edits WHERE user_id = ? AND dialog_id = ? AND msg_id = ? AND COALESCE(date, 0) = ? AND COALESCE(text, '') = ? LIMIT 1",
-                    uid, row.dialogId, row.msgId, row.date, row.text
-                ) != null
-                if (exists) {
-                    editSkipped++
-                    continue
+                if (replace) {
+                    db.insertEdit(uid, row.dialogId, row.msgId, row.fromId, row.date, row.archivedAt, row.text)
+                    editAdded++
+                } else {
+                    val exists = db.executeInt(
+                        "SELECT 1 FROM entiny_edits WHERE user_id = ? AND dialog_id = ? AND msg_id = ? AND COALESCE(date, 0) = ? AND COALESCE(text, '') = ? LIMIT 1",
+                        uid, row.dialogId, row.msgId, row.date, row.text
+                    ) != null
+                    if (exists) {
+                        editSkipped++
+                    } else {
+                        db.insertEdit(uid, row.dialogId, row.msgId, row.fromId, row.date, row.archivedAt, row.text)
+                        editAdded++
+                    }
                 }
-                db.insertEdit(uid, row.dialogId, row.msgId, row.fromId, row.date, row.archivedAt, row.text)
-                editAdded++
+                edDone++
+                if (edDone % 600 == 0 || edDone == editRows.size) {
+                    onProgress?.invoke(72 + (edDone * 18 / edTotal), "Restoring edits ($edDone / ${editRows.size})…")
+                }
             }
         }
 
-        if (toRestoreInChat.isNotEmpty()) {
-            injectIntoMessagesStorage(account, toRestoreInChat)
+        if (restoreByUid.isNotEmpty()) {
+            onProgress?.invoke(92, "Restoring inline chats across ${restoreByUid.size} account(s)…")
+            for ((uid, list) in restoreByUid) {
+                val targetAccount = accountIndexByUid[uid] ?: account
+                injectIntoMessagesStorage(targetAccount, list)
+            }
         }
 
+        onProgress?.invoke(100, "Done")
         return ImportResult(delAdded, delUpdated, delSkipped, editAdded, editSkipped, formatLabel)
     }
 

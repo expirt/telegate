@@ -589,16 +589,86 @@ object TelegatorDbSyncHelper {
             val where = if (meta.mode == "vault") getVaultTitle().ifEmpty { "vault channel" } else "Saved Messages"
             val tag = meta.tag
 
-            val downloadAndImport = { target: TLRPC.Message ->
-                val doc = target.media?.document
-                if (doc == null) {
+            val collected = LinkedHashMap<Int, TLRPC.Message>()
+
+            fun startBatchRestore() {
+                if (collected.isEmpty()) {
                     runCatching { if (progress.isShowing) progress.dismiss() }
-                    onDone(false, "Backup message $tag in $where has no document")
-                } else {
+                    onDone(false, "No backup files found in $where")
+                    return
+                }
+                val targets = collected.values.sortedByDescending { it.date }
+                var totalDel = 0
+                var totalEd = 0
+                var totalMedia = 0
+                var totalSkipped = 0
+                var importedFiles = 0
+                var failedFiles = 0
+
+                fun finishAll() {
+                    runCatching { if (progress.isShowing) progress.dismiss() }
+                    for (acc in 0 until UserConfig.MAX_ACCOUNT_COUNT) {
+                        if (UserConfig.getInstance(acc).isClientActivated) ArchiveCache.invalidateSlot(acc)
+                    }
+                    val parent = fragment.parentActivity
+                    if (!fragment.isFinished && parent != null) {
+                        val summary = buildString {
+                            append("Backups scanned: ${targets.size} ($importedFiles restored")
+                            if (failedFiles > 0) append(", $failedFiles failed")
+                            append(")\n")
+                            append(if (replace) "Mode: Replace + merge missing\n" else "Mode: Merge missing\n")
+                            append("Deleted messages: $totalDel\n")
+                            append("Edited messages: $totalEd")
+                            if (totalMedia > 0) append("\nMedia files linked: $totalMedia")
+                            if (totalSkipped > 0) append("\nAlready present / skipped: $totalSkipped")
+                        }
+                        BulletinFactory.of(fragment)
+                            .createSimpleBulletin(R.raw.done, "Scanned ${targets.size} backup(s), restored ${totalDel + totalEd}")
+                            .show()
+                        AlertDialog.Builder(parent, fragment.resourceProvider)
+                            .setTitle("Cloud Database Restored")
+                            .setMessage(summary)
+                            .setPositiveButton("OK", null)
+                            .show()
+                    }
+                    onDone(importedFiles > 0, if (importedFiles > 0) null else "Failed to restore backups from $where")
+                }
+
+                fun processNext(idx: Int) {
+                    if (idx >= targets.size) {
+                        finishAll()
+                        return
+                    }
+                    val target = targets[idx]
+                    val doc = target.media?.document
+                    if (doc == null) {
+                        failedFiles++
+                        processNext(idx + 1)
+                        return
+                    }
+                    val useReplace = replace && importedFiles == 0
+                    val importOne = { file: File ->
+                        Utilities.globalQueue.postRunnable {
+                            val outcome = runCatching { importTakeoutZip(account, file, useReplace) }
+                            AndroidUtilities.runOnUIThread {
+                                outcome.onSuccess { res ->
+                                    importedFiles++
+                                    totalDel += res.deleted
+                                    totalEd += res.edited
+                                    totalMedia += res.mediaLinked
+                                    totalSkipped += res.skipped
+                                }.onFailure {
+                                    failedFiles++
+                                }
+                                processNext(idx + 1)
+                            }
+                        }
+                    }
+
                     val loader = FileLoader.getInstance(account)
                     val existing = loader.getPathToAttach(doc, true)
                     if (existing != null && existing.isFile && existing.length() > 0) {
-                        importFileAsync(fragment, account, existing, replace, progress, deleteAfter = false, onDone = onDone)
+                        importOne(existing)
                     } else {
                         val fileName = FileLoader.getAttachFileName(doc)
                         val nc = NotificationCenter.getInstance(account)
@@ -609,16 +679,16 @@ object TelegatorDbSyncHelper {
                                     nc.removeObserver(this, NotificationCenter.fileLoadFailed)
                                     val path = args.getOrNull(1) as? File ?: loader.getPathToAttach(doc, true)
                                     if (path != null && path.isFile) {
-                                        importFileAsync(fragment, account, path, replace, progress, deleteAfter = false, onDone = onDone)
+                                        importOne(path)
                                     } else {
-                                        runCatching { if (progress.isShowing) progress.dismiss() }
-                                        onDone(false, "Downloaded file missing")
+                                        failedFiles++
+                                        processNext(idx + 1)
                                     }
                                 } else if (id == NotificationCenter.fileLoadFailed && args.isNotEmpty() && args[0] == fileName) {
                                     nc.removeObserver(this, NotificationCenter.fileLoaded)
                                     nc.removeObserver(this, NotificationCenter.fileLoadFailed)
-                                    runCatching { if (progress.isShowing) progress.dismiss() }
-                                    onDone(false, "Download failed")
+                                    failedFiles++
+                                    processNext(idx + 1)
                                 }
                             }
                         }
@@ -627,72 +697,77 @@ object TelegatorDbSyncHelper {
                         loader.loadFile(doc, target, FileLoader.PRIORITY_HIGH, 1)
                     }
                 }
+
+                processNext(0)
             }
 
-            val fallbackHistory = {
+            fun collectHistoryPage(offsetId: Int, page: Int) {
+                if (page >= 10) {
+                    startBatchRestore()
+                    return
+                }
                 val histReq = TLRPC.TL_messages_getHistory().apply {
                     peer = inputPeer
-                    limit = 50
+                    limit = 100
+                    offset_id = offsetId
                 }
                 ConnectionsManager.getInstance(account).sendRequest(histReq) { res, err ->
                     AndroidUtilities.runOnUIThread {
                         val msgs = (res as? TLRPC.messages_Messages)?.messages
-                        val target = msgs?.firstOrNull { m -> m.media?.document != null && m.message?.contains(tag) == true }
-                        if (err != null || target == null) {
-                            runCatching { if (progress.isShowing) progress.dismiss() }
-                            onDone(false, err?.text ?: "Backup message $tag not found in $where")
+                        if (err != null || msgs.isNullOrEmpty()) {
+                            startBatchRestore()
+                            return@runOnUIThread
+                        }
+                        for (m in msgs) {
+                            val txt = m.message.orEmpty()
+                            if (m.media?.document != null && (txt.contains("#telegator_db_sync") || txt.contains(tag) || m.id == meta.msgId)) {
+                                collected[m.id] = m
+                            }
+                        }
+                        val nextOffset = msgs.minOfOrNull { it.id } ?: 0
+                        if (msgs.size < 100 || nextOffset <= 0 || nextOffset == offsetId) {
+                            startBatchRestore()
                         } else {
-                            downloadAndImport(target)
+                            collectHistoryPage(nextOffset, page + 1)
                         }
                     }
                 }
             }
 
-            val fallbackSearch = {
+            // Scan all backup documents in the vault channel via search first, then history fallback if empty.
+            fun searchAllPage(offsetId: Int, page: Int) {
+                if (page >= 10) {
+                    startBatchRestore()
+                    return
+                }
                 val req = TLRPC.TL_messages_search().apply {
                     peer = inputPeer
-                    q = tag
+                    q = "#telegator_db_sync"
                     filter = TLRPC.TL_inputMessagesFilterDocument()
-                    limit = 5
+                    limit = 100
+                    offset_id = offsetId
                 }
                 ConnectionsManager.getInstance(account).sendRequest(req) { res, _ ->
                     AndroidUtilities.runOnUIThread {
                         val msgs = (res as? TLRPC.messages_Messages)?.messages
-                        val target = msgs?.firstOrNull { m -> m.media?.document != null && m.message?.contains(tag) == true }
-                        if (target != null) {
-                            downloadAndImport(target)
+                        if (msgs.isNullOrEmpty()) {
+                            if (collected.isEmpty()) collectHistoryPage(0, 0) else startBatchRestore()
+                            return@runOnUIThread
+                        }
+                        for (m in msgs) {
+                            if (m.media?.document != null) collected[m.id] = m
+                        }
+                        val nextOffset = msgs.minOfOrNull { it.id } ?: 0
+                        if (msgs.size < 100 || nextOffset <= 0 || nextOffset == offsetId) {
+                            startBatchRestore()
                         } else {
-                            fallbackHistory()
+                            searchAllPage(nextOffset, page + 1)
                         }
                     }
                 }
             }
 
-            if (meta.msgId > 0) {
-                val directReq: TLObject = if (meta.mode == "vault" && targetDid < 0 && org.telegram.messenger.ChatObject.isChannel(mc.getChat(-targetDid))) {
-                    TLRPC.TL_channels_getMessages().apply {
-                        channel = mc.getInputChannel(-targetDid)
-                        id.add(meta.msgId)
-                    }
-                } else {
-                    TLRPC.TL_messages_getMessages().apply {
-                        id.add(meta.msgId)
-                    }
-                }
-                ConnectionsManager.getInstance(account).sendRequest(directReq) { res, _ ->
-                    AndroidUtilities.runOnUIThread {
-                        val msgs = (res as? TLRPC.messages_Messages)?.messages
-                        val target = msgs?.firstOrNull { m -> m.media?.document != null && (m.message?.contains(tag) == true || m.id == meta.msgId) }
-                        if (target != null) {
-                            downloadAndImport(target)
-                        } else {
-                            fallbackSearch()
-                        }
-                    }
-                }
-            } else {
-                fallbackSearch()
-            }
+            searchAllPage(0, 0)
             return
         }
 

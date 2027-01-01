@@ -44,6 +44,7 @@ class DatabaseBackupSettingsActivity : SettingsPageActivity(), NotificationCente
     private var autoBackupExpanded: Boolean = false
     private var autoBackupHeader: MenuElementsHeaderCell? = null
 
+    private var pendingRestoreReplace: Boolean = true
     private var cloudCard: CloudSyncCell? = null
 
     override fun getTitle(): CharSequence = LocaleController.getString(R.string.TelegatorDatabaseBackup)
@@ -276,46 +277,8 @@ class DatabaseBackupSettingsActivity : SettingsPageActivity(), NotificationCente
     override fun onClick(item: UItem, view: View, position: Int, x: Float, y: Float) {
         when (item.id) {
             BUTTON_EXPORT -> BackupFiles.export(this)
-            BUTTON_RESTORE_FILE -> {
-                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "*/*"
-                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/octet-stream", "application/json", "application/x-sqlite3", "*/*"))
-                }
-                runCatching { startActivityForResult(intent, REQ_PICK_ARCHIVE) }
-                    .onFailure { e ->
-                        BulletinFactory.of(this).createErrorBulletin("Cannot open file picker: ${e.message}").show()
-                    }
-            }
-            BUTTON_ARCHIVE_EXPORT -> {
-                val ctx = context ?: return
-                val account = currentAccount
-                AlertDialog.Builder(ctx, getResourceProvider())
-                    .setTitle("Export")
-                    .setItems(arrayOf(".sqlite", ".sqlite.gz (compressed)", ".json")) { _, which ->
-                        org.telegram.messenger.Utilities.globalQueue.postRunnable {
-                            val res = runCatching {
-                                when (which) {
-                                    0 -> ArchivePortableBackup.exportToSqlite(ctx, account)
-                                    1 -> ArchivePortableBackup.exportToSqliteCompressed(ctx, account)
-                                    else -> ArchivePortableBackup.exportToJson(ctx, account)
-                                }
-                            }
-                            AndroidUtilities.runOnUIThread {
-                                res.onSuccess { f ->
-                                    BulletinFactory.of(this)
-                                        .createSimpleBulletin(R.drawable.entiny_download_folder, "Exported to Download/${f.name}")
-                                        .show()
-                                }.onFailure { e ->
-                                    BulletinFactory.of(this)
-                                        .createErrorBulletin("Export failed: ${e.cause?.message ?: e.message}")
-                                        .show()
-                                }
-                            }
-                        }
-                    }
-                    .show()
-            }
+            BUTTON_RESTORE_FILE -> showRestoreBottomSheet()
+            BUTTON_ARCHIVE_EXPORT -> showExportBottomSheet()
             BUTTON_DB_TAKEOUT -> TelegatorDbSyncHelper.exportTakeout(this)
             BUTTON_DB_VAULT -> TelegatorDbSyncHelper.pickVaultChannel(this) { _, title ->
                 BulletinFactory.of(this).createSimpleBulletin(R.raw.done, "Backup vault set to $title").show()
@@ -624,15 +587,341 @@ class DatabaseBackupSettingsActivity : SettingsPageActivity(), NotificationCente
         b.show()
     }
 
+    private fun dp(v: Float): Int = AndroidUtilities.dp(v)
+
+    private fun roundedBg(color: Int, radiusDp: Float, strokeColor: Int = 0, strokeDp: Float = 1f): android.graphics.drawable.GradientDrawable =
+        android.graphics.drawable.GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radiusDp).toFloat()
+            if (strokeColor != 0) setStroke(dp(strokeDp), strokeColor)
+        }
+
+    private fun buildExpressiveRadioRow(
+        ctx: Context,
+        label: String,
+        subtitle: String?,
+        checked: Boolean,
+        accent: Int,
+        textColor: Int,
+        subColor: Int,
+        onClick: () -> Unit,
+    ): Pair<android.widget.LinearLayout, View> {
+        val row = android.widget.LinearLayout(ctx).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(dp(4f), dp(14f), dp(4f), dp(14f))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+        }
+        val texts = android.widget.LinearLayout(ctx).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+        }
+        texts.addView(TextView(ctx).apply {
+            text = label
+            setTextColor(textColor)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 16f)
+        })
+        if (!subtitle.isNullOrEmpty()) {
+            texts.addView(TextView(ctx).apply {
+                text = subtitle
+                setTextColor(subColor)
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 12.5f)
+                setPadding(0, dp(2f), 0, 0)
+            })
+        }
+        row.addView(texts, android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val radio = View(ctx)
+        updateRadioVisual(radio, checked, accent, subColor)
+        row.addView(radio, android.widget.LinearLayout.LayoutParams(dp(22f), dp(22f)))
+        return row to radio
+    }
+
+    private fun updateRadioVisual(radio: View, checked: Boolean, accent: Int, subColor: Int) {
+        if (checked) {
+            val outer = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(android.graphics.Color.TRANSPARENT)
+                setStroke(dp(2f), accent)
+            }
+            val inner = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(accent)
+            }
+            radio.background = android.graphics.drawable.LayerDrawable(arrayOf(outer, inner)).apply {
+                setLayerInset(1, dp(5.5f), dp(5.5f), dp(5.5f), dp(5.5f))
+            }
+        } else {
+            radio.background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(android.graphics.Color.TRANSPARENT)
+                setStroke(dp(2f), subColor)
+            }
+        }
+    }
+
+    private fun createExpressiveSheet(ctx: Context): Pair<org.telegram.ui.ActionBar.BottomSheet, android.widget.LinearLayout> {
+        val sheet = org.telegram.ui.ActionBar.BottomSheet(ctx, false, getResourceProvider())
+        val container = android.widget.LinearLayout(ctx).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER_HORIZONTAL
+            setPadding(dp(22f), dp(18f), dp(22f), dp(14f))
+        }
+        sheet.setCustomView(container)
+        return sheet to container
+    }
+
+    private fun addSheetHeader(ctx: Context, container: android.widget.LinearLayout, title: String, subtitle: String, textColor: Int, subColor: Int) {
+        container.addView(TextView(ctx).apply {
+            text = title
+            setTextColor(textColor)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 20f)
+            typeface = AndroidUtilities.bold()
+            gravity = android.view.Gravity.CENTER
+        })
+        container.addView(TextView(ctx).apply {
+            text = subtitle
+            setTextColor(subColor)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 13.5f)
+            gravity = android.view.Gravity.CENTER
+            setPadding(dp(8f), dp(8f), dp(8f), dp(14f))
+        })
+    }
+
+    private fun addSheetButtons(
+        ctx: Context,
+        container: android.widget.LinearLayout,
+        primaryLabel: String,
+        accent: Int,
+        onPrimary: () -> Unit,
+        onCancel: () -> Unit,
+    ) {
+        val primaryTextColor = if (androidx.core.graphics.ColorUtils.calculateLuminance(accent) > 0.5) 0xFF111111.toInt() else 0xFFFFFFFF.toInt()
+        val btn = TextView(ctx).apply {
+            text = primaryLabel
+            setTextColor(primaryTextColor)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 15.5f)
+            typeface = AndroidUtilities.bold()
+            gravity = android.view.Gravity.CENTER
+            background = roundedBg(accent, 14f)
+            setPadding(dp(16f), dp(14f), dp(16f), dp(14f))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onPrimary() }
+        }
+        container.addView(btn, android.widget.LinearLayout.LayoutParams(
+            android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply { topMargin = dp(16f) })
+        val cancel = TextView(ctx).apply {
+            text = "No, close window"
+            setTextColor(accent)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 14.5f)
+            typeface = AndroidUtilities.bold()
+            gravity = android.view.Gravity.CENTER
+            setPadding(dp(16f), dp(16f), dp(16f), dp(8f))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onCancel() }
+        }
+        container.addView(cancel, android.widget.LinearLayout.LayoutParams(
+            android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+        ))
+    }
+
+    private fun showRestoreBottomSheet() {
+        val ctx = context ?: return
+        val accent = getThemedColor(Theme.key_featuredStickers_addButton)
+        val textColor = getThemedColor(Theme.key_dialogTextBlack)
+        val subColor = getThemedColor(Theme.key_dialogTextGray3)
+        var replaceSelected = true
+        val (sheet, container) = createExpressiveSheet(ctx)
+        addSheetHeader(ctx, container, "Restore Database?", "Choose how to import, then pick a database file.", textColor, subColor)
+        lateinit var replaceRadio: View
+        lateinit var mergeRadio: View
+        val (replaceRow, r1) = buildExpressiveRadioRow(ctx, "Replace existing", "Clears all accounts first, then restores everything", true, accent, textColor, subColor) {
+            replaceSelected = true
+            updateRadioVisual(replaceRadio, true, accent, subColor)
+            updateRadioVisual(mergeRadio, false, accent, subColor)
+        }
+        replaceRadio = r1
+        val (mergeRow, r2) = buildExpressiveRadioRow(ctx, "Merge messages", "Keeps existing messages and adds missing ones", false, accent, textColor, subColor) {
+            replaceSelected = false
+            updateRadioVisual(replaceRadio, false, accent, subColor)
+            updateRadioVisual(mergeRadio, true, accent, subColor)
+        }
+        mergeRadio = r2
+        container.addView(replaceRow, android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT))
+        container.addView(mergeRow, android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT))
+        addSheetButtons(
+            ctx, container, "Choose file", accent,
+            onPrimary = {
+                pendingRestoreReplace = replaceSelected
+                sheet.dismiss()
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/octet-stream", "application/gzip", "application/json", "application/x-sqlite3", "*/*"))
+                }
+                runCatching { startActivityForResult(intent, REQ_PICK_ARCHIVE) }
+                    .onFailure { e ->
+                        BulletinFactory.of(this).createErrorBulletin("Cannot open file picker: ${e.message}").show()
+                    }
+            },
+            onCancel = { sheet.dismiss() },
+        )
+        showDialog(sheet)
+    }
+
+    private fun showExportBottomSheet() {
+        val ctx = context ?: return
+        val account = currentAccount
+        val accent = getThemedColor(Theme.key_featuredStickers_addButton)
+        val textColor = getThemedColor(Theme.key_dialogTextBlack)
+        val subColor = getThemedColor(Theme.key_dialogTextGray3)
+        var formatIdx = 0 // 0 = .sqlite.gz, 1 = .sqlite, 2 = .json
+        val (sheet, container) = createExpressiveSheet(ctx)
+        addSheetHeader(ctx, container, "Export Database?", "Choose a format to save in your Download folder.", textColor, subColor)
+        val radios = ArrayList<View>(3)
+        val options = listOf(
+            ".sqlite.gz (compressed)" to "Smallest lossless backup with raw media BLOBs",
+            ".sqlite" to "Uncompressed SQLite with raw media BLOBs",
+            ".json" to "Portable text backup (no media BLOBs)",
+        )
+        for ((idx, pair) in options.withIndex()) {
+            val (row, radio) = buildExpressiveRadioRow(ctx, pair.first, pair.second, idx == 0, accent, textColor, subColor) {
+                formatIdx = idx
+                radios.forEachIndexed { i, v -> updateRadioVisual(v, i == formatIdx, accent, subColor) }
+            }
+            radios.add(radio)
+            container.addView(row, android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+        addSheetButtons(
+            ctx, container, "Export", accent,
+            onPrimary = {
+                sheet.dismiss()
+                val progress = showProgressBottomSheet("Exporting Database…")
+                org.telegram.messenger.Utilities.globalQueue.postRunnable {
+                    val updater: (Int, String) -> Unit = { pct, stage ->
+                        AndroidUtilities.runOnUIThread { progress.update(pct, stage) }
+                    }
+                    val res = runCatching {
+                        when (formatIdx) {
+                            0 -> ArchivePortableBackup.exportToSqliteCompressed(ctx, account, updater)
+                            1 -> ArchivePortableBackup.exportToSqlite(ctx, account, updater)
+                            else -> ArchivePortableBackup.exportToJson(ctx, account, updater)
+                        }
+                    }
+                    AndroidUtilities.runOnUIThread {
+                        progress.dismiss()
+                        res.onSuccess { f ->
+                            BulletinFactory.of(this)
+                                .createSimpleBulletin(R.drawable.entiny_download_folder, "Exported to Download/${f.name}")
+                                .show()
+                        }.onFailure { e ->
+                            BulletinFactory.of(this)
+                                .createErrorBulletin("Export failed: ${e.cause?.message ?: e.message}")
+                                .show()
+                        }
+                    }
+                }
+            },
+            onCancel = { sheet.dismiss() },
+        )
+        showDialog(sheet)
+    }
+
+    private class ProgressSheetHandle(
+        private val sheet: org.telegram.ui.ActionBar.BottomSheet,
+        private val stageView: TextView,
+        private val pctView: TextView,
+        private val barFill: View,
+        private val barTrack: View,
+    ) {
+        fun update(percent: Int, stage: String) {
+            val clamped = percent.coerceIn(0, 100)
+            stageView.text = stage
+            pctView.text = "$clamped%"
+            val trackW = barTrack.width
+            if (trackW > 0) {
+                val lp = barFill.layoutParams
+                lp.width = (trackW * clamped) / 100
+                barFill.layoutParams = lp
+            }
+        }
+        fun dismiss() {
+            runCatching { sheet.dismiss() }
+        }
+    }
+
+    private fun showProgressBottomSheet(title: String): ProgressSheetHandle {
+        val ctx = context!!
+        val accent = getThemedColor(Theme.key_featuredStickers_addButton)
+        val textColor = getThemedColor(Theme.key_dialogTextBlack)
+        val subColor = getThemedColor(Theme.key_dialogTextGray3)
+        val trackColor = androidx.core.graphics.ColorUtils.setAlphaComponent(accent, 42)
+        val (sheet, container) = createExpressiveSheet(ctx)
+        sheet.setCancelable(false)
+        sheet.setCanceledOnTouchOutside(false)
+        container.setPadding(dp(24f), dp(22f), dp(24f), dp(26f))
+        container.addView(TextView(ctx).apply {
+            text = title
+            setTextColor(textColor)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 19f)
+            typeface = AndroidUtilities.bold()
+            gravity = android.view.Gravity.CENTER
+        })
+        val stageView = TextView(ctx).apply {
+            text = "Preparing…"
+            setTextColor(subColor)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 13.5f)
+            gravity = android.view.Gravity.CENTER
+            setPadding(0, dp(6f), 0, dp(16f))
+        }
+        container.addView(stageView)
+
+        val barTrack = android.widget.FrameLayout(ctx).apply {
+            background = roundedBg(trackColor, 999f)
+        }
+        val barFill = View(ctx).apply {
+            background = roundedBg(accent, 999f)
+        }
+        barTrack.addView(barFill, android.widget.FrameLayout.LayoutParams(0, dp(10f)))
+        container.addView(barTrack, android.widget.LinearLayout.LayoutParams(
+            android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(10f),
+        ))
+
+        val pctView = TextView(ctx).apply {
+            text = "0%"
+            setTextColor(accent)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 22f)
+            typeface = AndroidUtilities.bold()
+            gravity = android.view.Gravity.CENTER
+            setPadding(0, dp(14f), 0, 0)
+        }
+        container.addView(pctView)
+        showDialog(sheet)
+        return ProgressSheetHandle(sheet, stageView, pctView, barFill, barTrack)
+    }
+
     override fun onActivityResultFragment(requestCode: Int, resultCode: Int, data: Intent?) {
         if (requestCode == REQ_PICK_ARCHIVE) {
             if (resultCode != Activity.RESULT_OK) return
             val uri = data?.data ?: return
             val ctx = context ?: return
             val account = currentAccount
+            val replace = pendingRestoreReplace
+            val progress = showProgressBottomSheet(if (replace) "Replacing Database…" else "Merging Database…")
             org.telegram.messenger.Utilities.globalQueue.postRunnable {
-                val res = runCatching { ArchivePortableBackup.importFromUri(ctx, account, uri) }
+                val res = runCatching {
+                    ArchivePortableBackup.importFromUri(ctx, account, uri, replace) { pct, stage ->
+                        AndroidUtilities.runOnUIThread { progress.update(pct, stage) }
+                    }
+                }
                 AndroidUtilities.runOnUIThread {
+                    progress.dismiss()
                     res.onSuccess { info ->
                         AlertDialog.Builder(ctx, getResourceProvider())
                             .setTitle("Archive imported")
