@@ -438,35 +438,32 @@ object ChatDropFilesHelper {
         trace("sendDroppedUris SENDING count=${paths.size} paths=$paths dialog=$dialogId")
         try {
             val instance = org.telegram.messenger.AccountInstance.getInstance(account)
-            SendMessagesHelper.prepareSendingDocuments(
-                instance,
-                paths,
-                ArrayList(paths),
-                null,
-                null,
-                null,
-                null,
-                dialogId,
-                null,
-                null,
-                null,
-                null,
-                null,
-                true,
-                0,
-                0,
-                null,
-                null,
-                0,
-                false,
-                0,
-                0,
-                null,
-                null,
-                null,
-                null,
-                false,
-            )
+            for (path in paths) {
+                val ext = path.substringAfterLast('.', "").lowercase()
+                val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+                    ?: "application/octet-stream"
+                trace("prepareSendingDocument path=$path mime=$mime dialog=$dialogId")
+                SendMessagesHelper.prepareSendingDocument(
+                    instance,
+                    path,
+                    path,
+                    null,
+                    null,
+                    mime,
+                    dialogId,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    true,
+                    0,
+                    null,
+                    null,
+                    false,
+                )
+            }
+            trace("prepareSendingDocument DISPATCHED count=${paths.size}")
         } catch (t: Throwable) {
             trace("sendDroppedUris FAILED: ${t.javaClass.simpleName}: ${t.message}")
             FileLog.e("ChatDropFilesHelper: sendDroppedUris failed", t)

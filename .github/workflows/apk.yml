@@ -331,6 +331,13 @@ jobs:
           APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           ZIPALIGN="$ANDROID_HOME/build-tools/36.0.0/zipalign"
           IN_APK="out/telegator-${{ matrix.name }}.apk"
+          if [ -f "worktree/TMessagesProj/src/main/assets/wgbridge_only.dex" ]; then
+            NEXT_IDX=$(python3 -c "import zipfile,re,sys; z=zipfile.ZipFile(sys.argv[1]); nums=[1 if n=='classes.dex' else int(re.match(r'^classes(\d+)\.dex$',n).group(1)) for n in z.namelist() if re.match(r'^classes(\d*)\.dex$',n)]; print(max(nums)+1)" "$IN_APK")
+            cp "worktree/TMessagesProj/src/main/assets/wgbridge_only.dex" "$RUNNER_TEMP/classes${NEXT_IDX}.dex"
+            (cd "$RUNNER_TEMP" && zip -u -0 "$GITHUB_WORKSPACE/$IN_APK" "classes${NEXT_IDX}.dex")
+            rm -f "$RUNNER_TEMP/classes${NEXT_IDX}.dex"
+            echo "Injected wgbridge_only.dex as classes${NEXT_IDX}.dex into $IN_APK"
+          fi
           KS_B64="${RELEASE_KEYSTORE:-$KEYSTORE_BASE64}"
 
           if [ -z "$KS_B64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then

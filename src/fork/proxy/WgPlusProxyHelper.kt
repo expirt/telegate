@@ -5,7 +5,6 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
-import dalvik.system.DexClassLoader
 import org.json.JSONObject
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.FileLog
@@ -94,21 +93,10 @@ object WgPlusProxyHelper {
             return try {
                 val appCtx = context.applicationContext
                 System.loadLibrary("gojni")
-                val dexFile = File(appCtx.codeCacheDir, DEX_ASSET)
-                if (!dexFile.isFile || dexFile.length() == 0L) {
-                    appCtx.assets.open(DEX_ASSET).use { input ->
-                        dexFile.outputStream().use { out -> input.copyTo(out) }
-                    }
-                    dexFile.setReadOnly()
-                }
-                val loader = DexClassLoader(
-                    dexFile.absolutePath,
-                    appCtx.codeCacheDir.absolutePath,
-                    null,
-                    appCtx.classLoader
-                )
-                val seq = loader.loadClass("go.Seq")
-                val bridge = loader.loadClass("wgbridge.Wgbridge")
+                // go.Seq and wgbridge.Wgbridge are packaged directly into the app's main DEX
+                // (classes<N+1>.dex) so they share the exact same ClassLoader as libgojni.so.
+                val seq = Class.forName("go.Seq", true, appCtx.classLoader)
+                val bridge = Class.forName("wgbridge.Wgbridge", true, appCtx.classLoader)
                 seq.getMethod("touch").invoke(null)
                 seq.getMethod("setContext", Context::class.java).invoke(null, appCtx)
                 bridge.getMethod("touch").invoke(null)
