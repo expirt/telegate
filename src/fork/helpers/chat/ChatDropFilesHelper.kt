@@ -60,11 +60,20 @@ object ChatDropFilesHelper {
         decor.post { attachInputBarListeners(fragment, decor) }
     }
 
+    private fun collectDescendants(root: View, out: MutableSet<View>) {
+        out.add(root)
+        if (root is ViewGroup) {
+            for (i in 0 until root.childCount) {
+                collectDescendants(root.getChildAt(i), out)
+            }
+        }
+    }
+
     private fun attachInputBarListeners(chat: ChatActivity, decor: View) {
         val enterView = runCatching { chat.chatActivityEnterView }.getOrNull() ?: return
         val targets = LinkedHashSet<View>()
         targets.add(enterView)
-        runCatching { enterView.messageEditTextContainer }.getOrNull()?.let { targets.add(it) }
+        runCatching { enterView.messageEditTextContainer }.getOrNull()?.let { collectDescendants(it, targets) }
         val editTexts = LinkedHashSet<View>()
         runCatching { enterView.messageEditText }.getOrNull()?.let {
             targets.add(it)
@@ -163,20 +172,36 @@ object ChatDropFilesHelper {
 
     private fun inputBarBounds(chat: ChatActivity, decor: View): Rect {
         val enterView = runCatching { chat.chatActivityEnterView }.getOrNull()
-        // Target ONLY the inner Message input pill (excluding emoji/mic side buttons).
-        val target = enterView?.let {
-            runCatching { it.messageEditTextContainer }.getOrNull()?.takeIf { v -> v.isShown && v.width > 0 && v.height > 0 }
-                ?: runCatching { it.messageEditText }.getOrNull()?.takeIf { v -> v.isShown && v.width > 0 && v.height > 0 }
-                ?: it.takeIf { v -> v.isShown && v.width > 0 && v.height > 0 }
+        val container = enterView?.let { runCatching { it.messageEditTextContainer }.getOrNull() }
+            ?.takeIf { v -> v.isShown && v.width > 0 && v.height > 0 }
+        val edit = enterView?.let {
+            runCatching { it.messageEditText }.getOrNull()?.takeIf { v -> v.isShown && v.width > 0 && v.height > 0 }
+                ?: runCatching { it.editField }.getOrNull()?.takeIf { v -> v.isShown && v.width > 0 && v.height > 0 }
         }
-        if (target != null) {
-            val dLoc = IntArray(2)
-            val tLoc = IntArray(2)
-            decor.getLocationOnScreen(dLoc)
-            target.getLocationOnScreen(tLoc)
-            val left = tLoc[0] - dLoc[0]
-            val top = tLoc[1] - dLoc[1]
-            return Rect(left, top, left + target.width, top + target.height)
+        val dLoc = IntArray(2)
+        decor.getLocationOnScreen(dLoc)
+        if (container != null) {
+            val cLoc = IntArray(2)
+            container.getLocationOnScreen(cLoc)
+            val top = cLoc[1] - dLoc[1]
+            val bottom = top + container.height
+            val right = (cLoc[0] - dLoc[0]) + container.width
+            // Exclude the left emoji button: start highlight at the Message EditText left edge.
+            val left = if (edit != null) {
+                val eLoc = IntArray(2)
+                edit.getLocationOnScreen(eLoc)
+                (eLoc[0] - dLoc[0] - dp(6f)).coerceAtLeast(cLoc[0] - dLoc[0])
+            } else {
+                (cLoc[0] - dLoc[0]) + dp(44f)
+            }
+            return Rect(left, top, right, bottom)
+        }
+        if (edit != null) {
+            val eLoc = IntArray(2)
+            edit.getLocationOnScreen(eLoc)
+            val left = eLoc[0] - dLoc[0] - dp(6f)
+            val top = eLoc[1] - dLoc[1]
+            return Rect(left, top, left + edit.width + dp(48f), top + edit.height)
         }
         val bottomMargin = bottomInsetPx(decor)
         val barBottom = decor.height - bottomMargin
