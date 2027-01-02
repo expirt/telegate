@@ -399,50 +399,110 @@ object GhostHelper {
     private const val ROW_TRUE_ONLINE = 3
     private const val ROW_MARK_READ = 4
 
-    // entiny: chat/profile menu entry -- per-chat read, typing and live overrides plus mark-as-read when reads are hidden
+    // entiny: chat/profile menu entry -- per-chat read, typing, live and true-online toggles plus mark-as-read when reads are hidden
     @JvmStatic
     @JvmOverloads
     fun showChatOverridesDialog(fragment: BaseFragment, account: Int, dialogId: Long, onChanged: Runnable? = null) {
         val context = fragment.parentActivity ?: return
         if (dialogId == 0L) return
         val generation = InuHooks.slotGeneration(account)
+        val rp = fragment.resourceProvider
         val o = getChatOverride(dialogId)
-        val rows = arrayListOf<CharSequence>(
-            LocaleController.formatString(R.string.InuGhostOverrideRead, overrideLabel(o.read)),
-            LocaleController.formatString(R.string.InuGhostOverrideTyping, overrideLabel(o.typing)),
-            LocaleController.formatString(R.string.InuGhostOverrideLive, overrideLabel(o.live)),
-        )
         val hasTrueOnlineRow = dialogId > 0L
-        if (hasTrueOnlineRow) {
-            val enabled = desu.inugram.helpers.telegator.TrueOnlineHelper.isEnabled(dialogId)
-            rows.add(if (enabled) "Share true online: ON" else "Share true online: OFF")
+
+        val container = android.widget.LinearLayout(context).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(0, AndroidUtilities.dp(4f), 0, AndroidUtilities.dp(4f))
         }
-        val markReadRowIndex = rows.size
-        if (!DialogObject.isEncryptedDialog(dialogId) && shouldSuppress(dialogId, SuppressKind.READ, account)) rows.add(LocaleController.getString(R.string.InuMarkChatAsRead))
-        fragment.showDialog(
-            AlertDialog.Builder(context, fragment.resourceProvider)
-                .setTitle(LocaleController.getString(R.string.InuGhostMode))
-                .setItems(rows.toTypedArray()) { _, which ->
-                    when {
-                        which == ROW_READ || which == ROW_TYPING || which == ROW_LIVE -> pickOverrideState(fragment, dialogId, which, onChanged)
-                        hasTrueOnlineRow && which == ROW_TRUE_ONLINE -> {
-                            val next = !desu.inugram.helpers.telegator.TrueOnlineHelper.isEnabled(dialogId)
-                            desu.inugram.helpers.telegator.TrueOnlineHelper.setEnabled(account, dialogId, next, fragment)
-                            NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.mainUserInfoChanged)
-                            postInterfacesUpdate()
-                            onChanged?.run()
-                        }
-                        which == markReadRowIndex -> {
-                            if (!InuHooks.isCurrentSlot(account, generation)) return@setItems
-                            markDialogAsRead(account, dialogId)
-                            BulletinFactory.of(fragment)
-                                .createSimpleBulletin(R.raw.contact_check, LocaleController.getString(R.string.InuMarkChatAsReadDone))
-                                .show()
-                        }
-                    }
+
+        fun notifyChanged() {
+            NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.mainUserInfoChanged)
+            postInterfacesUpdate()
+            onChanged?.run()
+        }
+
+        fun addToggle(label: String, initial: Boolean, divider: Boolean, onToggle: (Boolean) -> Unit, onLongPress: (() -> Unit)? = null) {
+            val cell = org.telegram.ui.Cells.TextCheckCell(context, rp)
+            cell.setTextAndCheck(label, initial, divider)
+            cell.setOnClickListener {
+                val next = !cell.isChecked
+                cell.setChecked(next)
+                onToggle(next)
+            }
+            if (onLongPress != null) {
+                cell.setOnLongClickListener {
+                    onLongPress()
+                    true
                 }
-                .create()
+            }
+            container.addView(cell, android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+            ))
+        }
+
+        val showMarkRead = !DialogObject.isEncryptedDialog(dialogId) && shouldSuppress(dialogId, SuppressKind.READ, account)
+
+        addToggle(
+            "Hide read",
+            o.read == OVERRIDE_ALWAYS,
+            divider = true,
+            onToggle = { hide ->
+                val cur = getChatOverride(dialogId)
+                setChatOverride(dialogId, if (hide) OVERRIDE_ALWAYS else OVERRIDE_NEVER, cur.typing, cur.live)
+                notifyChanged()
+            },
+            onLongPress = { pickOverrideState(fragment, dialogId, ROW_READ, onChanged) },
         )
+        addToggle(
+            "Hide typing",
+            o.typing == OVERRIDE_ALWAYS,
+            divider = true,
+            onToggle = { hide ->
+                val cur = getChatOverride(dialogId)
+                setChatOverride(dialogId, cur.read, if (hide) OVERRIDE_ALWAYS else OVERRIDE_NEVER, cur.live)
+                notifyChanged()
+            },
+            onLongPress = { pickOverrideState(fragment, dialogId, ROW_TYPING, onChanged) },
+        )
+        addToggle(
+            "Hide live",
+            o.live == OVERRIDE_ALWAYS,
+            divider = hasTrueOnlineRow || showMarkRead,
+            onToggle = { hide ->
+                val cur = getChatOverride(dialogId)
+                setChatOverride(dialogId, cur.read, cur.typing, if (hide) OVERRIDE_ALWAYS else OVERRIDE_NEVER)
+                notifyChanged()
+            },
+            onLongPress = { pickOverrideState(fragment, dialogId, ROW_LIVE, onChanged) },
+        )
+        if (hasTrueOnlineRow) {
+            addToggle(
+                "Share true online",
+                desu.inugram.helpers.telegator.TrueOnlineHelper.isEnabled(dialogId),
+                divider = showMarkRead,
+                onToggle = { next ->
+                    desu.inugram.helpers.telegator.TrueOnlineHelper.setEnabled(account, dialogId, next, fragment)
+                    notifyChanged()
+                },
+            )
+        }
+
+        val builder = AlertDialog.Builder(context, rp)
+            .setTitle(LocaleController.getString(R.string.InuGhostMode))
+            .setView(container)
+            .setPositiveButton(LocaleController.getString(R.string.Done), null)
+
+        if (showMarkRead) {
+            builder.setNeutralButton(LocaleController.getString(R.string.InuMarkChatAsRead)) { _, _ ->
+                if (!InuHooks.isCurrentSlot(account, generation)) return@setNeutralButton
+                markDialogAsRead(account, dialogId)
+                BulletinFactory.of(fragment)
+                    .createSimpleBulletin(R.raw.contact_check, LocaleController.getString(R.string.InuMarkChatAsReadDone))
+                    .show()
+            }
+        }
+        fragment.showDialog(builder.create())
     }
 
     private fun pickOverrideState(fragment: BaseFragment, dialogId: Long, row: Int, onChanged: Runnable?) {
