@@ -40,6 +40,7 @@ object WgPlusProxyHelper {
     @Volatile private var activePass = ""
     @Volatile private var lastNetworkId: Long = -1L
     @Volatile private var lastRestartAtMs: Long = 0L
+    @Volatile private var sessionGeneration: Long = 0L
 
     private var netCallback: ConnectivityManager.NetworkCallback? = null
 
@@ -137,10 +138,11 @@ object WgPlusProxyHelper {
     fun maybeAutoStart(context: Context?) {
         if (context == null || !isAutoStartEnabled(context)) return
         val appCtx = context.applicationContext
+        val myGen = synchronized(lock) { ++sessionGeneration }
         Utilities.globalQueue.postRunnable {
             // Always rotate to a fresh dynamic port & fresh tunnel socket on every Telegram launch.
             synchronized(lock) {
-                if (starting) return@postRunnable
+                if (myGen != sessionGeneration || starting) return@postRunnable
                 if (loaded && running) {
                     FileLog.d("WgPlusProxyHelper: rotating dynamic port on launch (prev=$activePort)")
                     runCatching { mStopTunnel?.invoke(null) }
@@ -151,7 +153,9 @@ object WgPlusProxyHelper {
             val res = startInternal(appCtx, forceFreshCreds = true)
             if (res.first) {
                 AndroidUtilities.runOnUIThread {
-                    applyProxyToTelegram(activePort, activeUser, activePass)
+                    if (myGen == sessionGeneration && running) {
+                        applyProxyToTelegram(activePort, activeUser, activePass)
+                    }
                 }
             } else {
                 FileLog.w("WgPlusProxyHelper: launch auto-start failed: ${res.second}")
@@ -198,6 +202,7 @@ object WgPlusProxyHelper {
             unregisterNetworkCallback(context)
         }
         synchronized(lock) {
+            sessionGeneration++
             if (loaded) {
                 runCatching { mStopTunnel?.invoke(null) }
             }
@@ -216,13 +221,18 @@ object WgPlusProxyHelper {
                 val id = network.networkHandle
                 val changed = lastNetworkId != -1L && lastNetworkId != id
                 lastNetworkId = id
-                if (changed && isAutoStartEnabled(appCtx) && !starting) {
-                    FileLog.w("WgPlusProxyHelper: network changed ($id), restarting tunnel to rebind UDP socket")
-                    Utilities.globalQueue.postRunnable {
+                if (!isAutoStartEnabled(appCtx) || starting) return
+                Utilities.globalQueue.postRunnable {
+                    val healthy = running &&
+                        (runCatching { mIsRunning?.invoke(null) as? Boolean }.getOrDefault(false) == true) &&
+                        isPortReachable(activePort)
+                    if (changed) {
+                        FileLog.w("WgPlusProxyHelper: network changed ($id), restarting tunnel to rebind UDP socket")
+                        restartForNetworkChange(appCtx)
+                    } else if (!healthy) {
+                        FileLog.w("WgPlusProxyHelper: tunnel unhealthy on available network, auto-restarting")
                         restartForNetworkChange(appCtx)
                     }
-                } else if (isAutoStartEnabled(appCtx) && !starting) {
-                    ensureAlive(appCtx)
                 }
             }
 
@@ -252,9 +262,11 @@ object WgPlusProxyHelper {
     private fun restartForNetworkChange(context: Context) {
         if (!isAutoStartEnabled(context)) return
         val now = System.currentTimeMillis()
+        val myGen: Long
         synchronized(lock) {
             if (starting || now - lastRestartAtMs < 3_000L) return
             lastRestartAtMs = now
+            myGen = ++sessionGeneration
             runCatching { mStopTunnel?.invoke(null) }
             running = false
             activePort = 0
@@ -262,7 +274,9 @@ object WgPlusProxyHelper {
         val res = startInternal(context, forceFreshCreds = false)
         if (res.first) {
             AndroidUtilities.runOnUIThread {
-                applyProxyToTelegram(activePort, activeUser, activePass)
+                if (myGen == sessionGeneration && running) {
+                    applyProxyToTelegram(activePort, activeUser, activePass)
+                }
             }
         } else {
             FileLog.w("WgPlusProxyHelper: auto-restart failed: ${res.second}")
@@ -273,10 +287,12 @@ object WgPlusProxyHelper {
     fun toggle(context: Context, onDone: ((Boolean, String?) -> Unit)? = null) {
         val appCtx = context.applicationContext
         val enable = !running
+        val myGen = synchronized(lock) { ++sessionGeneration }
         Utilities.globalQueue.postRunnable {
             if (enable) {
                 val res = startInternal(appCtx, forceFreshCreds = true)
                 AndroidUtilities.runOnUIThread {
+                    if (myGen != sessionGeneration) return@runOnUIThread
                     if (res.first) {
                         setAutoStartEnabled(appCtx, true)
                         applyProxyToTelegram(activePort, activeUser, activePass)
