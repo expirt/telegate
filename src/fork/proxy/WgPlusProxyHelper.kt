@@ -35,9 +35,11 @@ object WgPlusProxyHelper {
     @Volatile private var running = false
     @Volatile private var starting = false
     @Volatile private var activePort = 0
+    @Volatile private var lastBoundPort = 0
     @Volatile private var activeUser = ""
     @Volatile private var activePass = ""
     @Volatile private var lastNetworkId: Long = -1L
+    @Volatile private var lastRestartAtMs: Long = 0L
 
     private var netCallback: ConnectivityManager.NetworkCallback? = null
 
@@ -134,15 +136,58 @@ object WgPlusProxyHelper {
     @JvmStatic
     fun maybeAutoStart(context: Context?) {
         if (context == null || !isAutoStartEnabled(context)) return
-        if (running) return
         val appCtx = context.applicationContext
         Utilities.globalQueue.postRunnable {
-            val res = startInternal(appCtx)
+            // Always rotate to a fresh dynamic port & fresh tunnel socket on every Telegram launch.
+            synchronized(lock) {
+                if (starting) return@postRunnable
+                if (loaded && running) {
+                    FileLog.d("WgPlusProxyHelper: rotating dynamic port on launch (prev=$activePort)")
+                    runCatching { mStopTunnel?.invoke(null) }
+                    running = false
+                    activePort = 0
+                }
+            }
+            val res = startInternal(appCtx, forceFreshCreds = true)
             if (res.first) {
                 AndroidUtilities.runOnUIThread {
                     applyProxyToTelegram(activePort, activeUser, activePass)
                 }
+            } else {
+                FileLog.w("WgPlusProxyHelper: launch auto-start failed: ${res.second}")
             }
+        }
+    }
+
+    /**
+     * Lightweight, zero-wakelock health check. Call on app resume / connection drops.
+     * Automatically restarts WG+ if gojni stopped or its local SOCKS5 port stopped responding.
+     */
+    @JvmStatic
+    fun ensureAlive(context: Context?) {
+        if (context == null || !isAutoStartEnabled(context)) return
+        val appCtx = context.applicationContext
+        val now = System.currentTimeMillis()
+        if (starting || now - lastRestartAtMs < 5_000L) return
+        Utilities.globalQueue.postRunnable {
+            val alive = isRunning() &&
+                (runCatching { mIsRunning?.invoke(null) as? Boolean }.getOrDefault(false) == true) &&
+                isPortReachable(activePort)
+            if (alive) return@postRunnable
+            FileLog.w("WgPlusProxyHelper: tunnel dead/unreachable (port=$activePort), auto-restarting")
+            restartForNetworkChange(appCtx)
+        }
+    }
+
+    private fun isPortReachable(port: Int): Boolean {
+        if (port <= 0) return false
+        return try {
+            java.net.Socket().use { s ->
+                s.connect(java.net.InetSocketAddress("127.0.0.1", port), 300)
+            }
+            true
+        } catch (_: Throwable) {
+            false
         }
     }
 
@@ -169,14 +214,21 @@ object WgPlusProxyHelper {
         val cb = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 val id = network.networkHandle
-                if (lastNetworkId != -1L && lastNetworkId != id && running && !starting) {
-                    lastNetworkId = id
-                    FileLog.w("WgPlusProxyHelper: network changed, restarting tunnel to rebind UDP socket")
+                val changed = lastNetworkId != -1L && lastNetworkId != id
+                lastNetworkId = id
+                if (changed && isAutoStartEnabled(appCtx) && !starting) {
+                    FileLog.w("WgPlusProxyHelper: network changed ($id), restarting tunnel to rebind UDP socket")
                     Utilities.globalQueue.postRunnable {
                         restartForNetworkChange(appCtx)
                     }
-                } else {
-                    lastNetworkId = id
+                } else if (isAutoStartEnabled(appCtx) && !starting) {
+                    ensureAlive(appCtx)
+                }
+            }
+
+            override fun onLost(network: Network) {
+                if (network.networkHandle == lastNetworkId) {
+                    FileLog.w("WgPlusProxyHelper: active network lost, will rebind on next available network")
                 }
             }
         }
@@ -198,17 +250,22 @@ object WgPlusProxyHelper {
     }
 
     private fun restartForNetworkChange(context: Context) {
+        if (!isAutoStartEnabled(context)) return
+        val now = System.currentTimeMillis()
         synchronized(lock) {
-            if (!running || starting) return
+            if (starting || now - lastRestartAtMs < 3_000L) return
+            lastRestartAtMs = now
             runCatching { mStopTunnel?.invoke(null) }
             running = false
             activePort = 0
         }
-        val res = startInternal(context)
+        val res = startInternal(context, forceFreshCreds = false)
         if (res.first) {
             AndroidUtilities.runOnUIThread {
                 applyProxyToTelegram(activePort, activeUser, activePass)
             }
+        } else {
+            FileLog.w("WgPlusProxyHelper: auto-restart failed: ${res.second}")
         }
     }
 
@@ -218,7 +275,7 @@ object WgPlusProxyHelper {
         val enable = !running
         Utilities.globalQueue.postRunnable {
             if (enable) {
-                val res = startInternal(appCtx)
+                val res = startInternal(appCtx, forceFreshCreds = true)
                 AndroidUtilities.runOnUIThread {
                     if (res.first) {
                         setAutoStartEnabled(appCtx, true)
@@ -241,14 +298,14 @@ object WgPlusProxyHelper {
         }
     }
 
-    private fun startInternal(context: Context): Pair<Boolean, String?> {
+    private fun startInternal(context: Context, forceFreshCreds: Boolean = false): Pair<Boolean, String?> {
         if (!ensureLoaded(context)) return false to (loadError ?: "libgojni.so unavailable")
         synchronized(lock) {
             if (starting) {
                 // Guard against cold-start race: never interrupt an in-progress WARP handshake.
                 return false to "Starting…"
             }
-            if (running && (mIsRunning?.invoke(null) as? Boolean == true)) {
+            if (running && (mIsRunning?.invoke(null) as? Boolean == true) && isPortReachable(activePort)) {
                 val p = (mGetActivePort?.invoke(null) as? Long)?.toInt() ?: activePort
                 if (p > 0) {
                     activePort = p
@@ -280,7 +337,7 @@ object WgPlusProxyHelper {
 
             var user = prefs.getString(KEY_SOCKS_USER, "").orEmpty()
             var pass = prefs.getString(KEY_SOCKS_PASS, "").orEmpty()
-            if (user.isEmpty() || pass.isEmpty()) {
+            if (forceFreshCreds || user.isEmpty() || pass.isEmpty()) {
                 user = "wgplus"
                 pass = randomHex(12)
                 prefs.edit().putString(KEY_SOCKS_USER, user).putString(KEY_SOCKS_PASS, pass).apply()
@@ -304,12 +361,14 @@ object WgPlusProxyHelper {
                 false to "WG+ returned invalid port ($port)"
             } else {
                 synchronized(lock) {
+                    lastBoundPort = port
                     activePort = port
                     activeUser = user
                     activePass = pass
                     running = true
                     starting = false
                 }
+                FileLog.d("WgPlusProxyHelper: started dynamic port=$port")
                 registerNetworkCallback(context)
                 true to null
             }

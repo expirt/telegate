@@ -457,6 +457,7 @@ object InuHooks {
         desu.inugram.helpers.LogsHelper.trimIfNeeded()
         desu.inugram.helpers.telegator.DiagnosticTracer.sync()
         ProxyVpnHelper.reconcile()
+        desu.inugram.proxy.WgPlusProxyHelper.ensureAlive(launchActivity)
         DrawerHelper.refreshUpdateState()
         desu.inugram.helpers.security.GhostHelper.syncPresence(org.telegram.messenger.UserConfig.selectedAccount)
         // #if PLUGINS
