@@ -373,6 +373,7 @@ object InuConfig {
 
     @JvmField val ATTACH_CAMERA_MODE = AttachCameraModeItem()
     @JvmField val GIF_SEEKBAR = flag("gif_seekbar")
+    @JvmField val VIDEO_DOUBLE_TAP_SEEK_SECONDS = intFlag("video_double_tap_seek_seconds", 10)
     @JvmField val ALTERNATIVE_GIF_BEHAVIOR = flag("alternative_gif_behavior")
     @JvmField val PLAY_ORIGINAL_VIDEO = flag("play_original_video")
     @JvmField val PLAY_VIDEO_FILES = flag("play_video_files")

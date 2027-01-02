@@ -74,3 +74,4 @@ This document tracks every setting preference store included in or excluded from
 | `menu-items-visibility` | Cleanup → Menu item visibility (incl. Profile 3-dot) | `inugram.xml`: `hidden_menu_actions` |
 | `chat-views-bottom` | Reachable views list ("Seen by" position) | `inugram.xml`: `chat_views_bottom` |
 | `restricted-features` | Restrictions bypass / Content Protection | `inugram.xml`: `auto_save_stories`, `save_any_story` |
+| `video-double-tap-seek-seconds` | Double-tap video seek duration slider (1–20s, step 1s) | `inugram.xml`: `video_double_tap_seek_seconds` |

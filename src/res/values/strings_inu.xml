@@ -1046,6 +1046,7 @@
     <string name="InuGhostStoryAlertInfo">When ghost mode is on but not hiding story views, ask before opening an unread story.</string>
     <string name="InuGifSeekbar">Seek bar for GIFs</string>
     <string name="InuGifSeekbarInfo">Note: only works for \"new\" GIFs (i.e. silent MP4)</string>
+    <string name="InuVideoDoubleTapSeek">Double-tap seek duration</string>
     <string name="InuGlassGlare">Glass glare</string>
     <string name="InuGlassGlareSolid">Solid outline</string>
     <string name="InuGoToMessage">Go to message</string>

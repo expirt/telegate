@@ -37,6 +37,14 @@ internal object MediaSchemas {
                 visible = { InuConfig.PLAY_ORIGINAL_VIDEO.value },
             )
             toggle(InuConfig.DISABLE_VOLUME_PLAY_VIDEO, R.string.InuDisableVolumePlayVideo, R.string.InuDisableVolumePlayVideoInfo)
+            slider(
+                InuConfig.VIDEO_DOUBLE_TAP_SEEK_SECONDS,
+                R.string.InuVideoDoubleTapSeek,
+                1f,
+                20f,
+                step = 1f,
+                format = { "${it.toInt()}s" },
+            )
         }
         section(R.string.InuCategoryAppearance) {
             toggle(InuConfig.VIEWER_FORCE_ROTATION, R.string.InuViewerForceRotation, R.string.InuViewerForceRotationInfo)
